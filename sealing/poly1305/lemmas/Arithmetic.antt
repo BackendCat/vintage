@@ -1,0 +1,55 @@
+-- Limbs: products, carries and the last reduction.
+
+from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.poly1305.specs use AreSmallProducts, IsMultiplier, IsReduced, Limbs, clamped, in_limbs, number, prime
+from native.Bits use bit_and-div-two-pow, bit_and-mod-two-pow
+from native.Nat use add-mul-mod_self_left, mul-le-mul, div-add-mod, mod-add-mod, mod-mul-mod, mul-mod-mod
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- `low` and `high` are the halves of a number below 2^128.
+pub clamped_halves : (low high : ℕ)
+    → low < 2 ^ 64
+    → bit_and low 0x0ffffffc0fffffff + 2 ^ 64 * bit_and high 0x0ffffffc0ffffffc ≡ clamped (low + 2 ^ 64 * high)
+clamped_halves low high small =
+    let whole = low + 2 ^ 64 * high in
+    let is_low : whole % 2 ^ 64 ≡ low = omega in
+    let is_high : whole / 2 ^ 64 ≡ high = omega in
+    omega (
+      div-add-mod (clamped whole) (2 ^ 64),
+      bit_and-mod-two-pow 64 whole 0x0ffffffc0ffffffc0ffffffc0fffffff
+        ∙ ap (λ it. bit_and it 0x0ffffffc0fffffff) is_low,
+      bit_and-div-two-pow 64 whole 0x0ffffffc0ffffffc0ffffffc0fffffff
+        ∙ ap (λ it. bit_and it 0x0ffffffc0ffffffc) is_high
+    )
+
+pub in_limbs-is : (low high top : ℕ)
+    → low < 2 ^ 64
+    → number (in_limbs low high top) ≡ low + 2 ^ 64 * high + 2 ^ 128 * top
+in_limbs-is low high top small = omega
+
+-- What multiplies the prime disappears: twenty for 2^132 is four times it.
+pub product : (a b c r s t : ℕ)
+    → (a * r + b * (t * 20) + c * (s * 20) + 2 ^ 44 * (a * s + b * r + c * (t * 20)) + 2 ^ 88 * (a * t + b * s + c * r))
+        + prime * (4 * (b * t + c * s) + 2 ^ 46 * (c * t))
+      ≡ (a + 2 ^ 44 * b + 2 ^ 88 * c) * (r + 2 ^ 44 * s + 2 ^ 88 * t)
+product a b c r s t = omega
+
+pub next_sum : (sum block by : ℕ) → (sum % prime + block) * by % prime ≡ (sum + block) * by % prime
+next_sum sum block by =
+    sym (mod-mul-mod (sum % prime + block) by prime)
+    ∙ ap (λ it. it * by % prime) (mod-add-mod sum prime block)
+    ∙ mod-mul-mod (sum + block) by prime
+
+pub small_products : (a b c : ℕ) (by : Limbs)
+    → a ≤ 2 ^ 45
+    → b ≤ 2 ^ 45
+    → c ≤ 2 ^ 43
+    → IsMultiplier by
+    → AreSmallProducts a b c by
+small_products a b c by small_a small_b small_c (small_r, small_s, small_t) =
+    let r : by.0 ≤ 2 ^ 44 = omega in
+    let s : by.1 ≤ 2 ^ 44 = omega in
+    let t : by.2 ≤ 2 ^ 40 = omega in
+    (mul-le-mul small_a r, mul-le-mul small_a s, mul-le-mul small_a t,
+      mul-le-mul small_b r, mul-le-mul small_b s, mul-le-mul small_b t,
+      mul-le-mul small_c r, mul-le-mul small_c s, mul-le-mul small_c t)

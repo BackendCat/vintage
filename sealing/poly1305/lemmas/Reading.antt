@@ -1,0 +1,142 @@
+-- Bytes as numbers, eight at a time, and the sum one block at a time.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.poly1305.specs use absorbed, block, blocks_in, eight, prime
+from Rattle.poly1305.specs.Lemmas.Arithmetic use next_sum
+from native.List use
+    drop, drop-drop, get_elem?, length, length-drop, length-replicate, length-take_of_le, lengths, replicate, set, take,
+    take-add, take_of_length-le
+from native.Nat use add-mul-mod_self_left, div-add-mod, mod-eq_of_lt, mod-lt, mul_assoc, pow-suc
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub joined : (front back : List ℕ)
+    → of_little_endian (front ++ back) ≡ of_little_endian front + 256 ^ length front * of_little_endian back
+joined [] back = omega
+joined (byte ∷ front) back =
+    let power : 256 ^ suc (length front) ≡ 256 * 256 ^ length front = grind in
+    omega (joined front back, ap (λ it. it * of_little_endian back) power,
+      mul_assoc 256 (256 ^ length front) (of_little_endian back))
+
+pub two_halves : (bytes : List ℕ)
+    → 16 ≤ length bytes
+    → of_little_endian (take 16 bytes) ≡ eight bytes 0 + 2 ^ 64 * eight bytes 8
+two_halves bytes enough =
+    ap of_little_endian (take-add 8 8 bytes)
+    ∙ joined (take 8 bytes) (take 8 (drop 8 bytes))
+    ∙ ap (λ n. of_little_endian (take 8 bytes) + 256 ^ n * eight bytes 8) (length-take_of_le 8 bytes omega)
+
+pub whole_block : (text : List ℕ)
+    → 16 ≤ length text
+    → block (take 16 text) ≡ eight text 0 + 2 ^ 64 * eight text 8 + 2 ^ 128 * 1
+whole_block text enough =
+    joined (take 16 text) [ 1 ]
+    ∙ ap (λ n. of_little_endian (take 16 text) + 256 ^ n * 1) (length-take_of_le 16 text enough)
+    ∙ omega (two_halves text enough)
+
+zeros : (count : ℕ) → of_little_endian (replicate count 0) ≡ 0
+unfolding replicate
+zeros zero = refl
+zeros (suc count) = omega (zeros count)
+
+zeros_behind : (text : List ℕ) (count : ℕ) → of_little_endian (text ++ 1 ∷ replicate count 0) ≡ block text
+zeros_behind [] count = omega (zeros count)
+zeros_behind (byte ∷ text) count = omega (zeros_behind text count)
+
+set_behind : (front back : List ℕ) (x : ℕ) → set (front ++ back) (length front) x ≡ front ++ set back 0 x
+set_behind [] back x = refl
+set_behind (y ∷ front) back x = ap (λ it. y ∷ it) (set_behind front back x)
+
+-- The text in a block of zeros, and then the one behind it.
+pub marked : (text : List ℕ) (at : ℕ)
+    → length text < 16
+    → at ≡ length text
+    → set (text ++ replicate (16 - length text) 0) at 1 ≡ text ++ 1 ∷ replicate (15 - length text) 0
+unfolding replicate
+marked text at short is_end =
+    let one_more : 16 - length text ≡ suc (15 - length text) = omega in
+    (λ i. set (text ++ replicate (one_more i) 0) (is_end i) 1)
+    ∙ set_behind text (replicate (suc (15 - length text)) 0) 1
+
+-- `padded` is the text, a one and zeros up to 16 bytes.
+pub short_block-is : (text padded : List ℕ)
+    → length text < 16
+    → padded ≡ text ++ 1 ∷ replicate (15 - length text) 0
+    → eight padded 0 + 2 ^ 64 * eight padded 8 ≡ block text
+short_block-is text padded short is =
+    let long : length padded ≡ 16 = ap length is ∙ grind (lengths, length-replicate) in
+    sym (two_halves padded omega)
+    ∙ ap of_little_endian (take_of_length-le padded {i = 16} omega ∙ is)
+    ∙ zeros_behind text (15 - length text)
+
+-- One byte read from the front of what is left.
+pub read_one : (bytes : List ℕ) (i next count x : ℕ)
+    → get_elem? bytes i ≡ some x
+    → next ≡ i + 1
+    → take (suc count) (drop i bytes) ≡ x ∷ take count (drop next bytes)
+read_one bytes i next count x is_x is_next =
+    ap (take (suc count)) (drop_next bytes i is_x) ∙ ap (λ n. x ∷ take count (drop n bytes)) (sym is_next)
+
+pub absorbed-done : (r sum : ℕ) (text : List ℕ) → length text ≡ 0 → absorbed r sum text (blocks_in text) ≡ sum
+unfolding absorbed
+absorbed-done r sum text none = let no_blocks : blocks_in text ≡ 0 = omega in ap (absorbed r sum text) no_blocks
+
+pub absorbed-next : (r sum : ℕ) (text : List ℕ)
+    → 0 < length text
+    → absorbed r sum text (blocks_in text)
+      ≡ absorbed r ((sum + block (take 16 text)) * r % prime) (drop 16 text) (blocks_in (drop 16 text))
+unfolding absorbed
+absorbed-next r sum text some_left =
+    let one_less : blocks_in text ≡ suc (blocks_in (drop 16 text)) = grind lengths in
+    ap (absorbed r sum text) one_less
+
+-- The code's step is the standard's: `value` is congruent to what the standard computes.
+pub absorbed-step : (r by sum value number : ℕ) (text : List ℕ)
+    → 0 < length text
+    → by ≡ r
+    → number ≡ block (take 16 text)
+    → value % prime ≡ (sum + number) * by % prime
+    → absorbed r (value % prime) (drop 16 text) (blocks_in (drop 16 text))
+      ≡ absorbed r (sum % prime) text (blocks_in text)
+absorbed-step r by sum value number text some_left same_r same_number step =
+    ap (λ it. absorbed r it (drop 16 text) (blocks_in (drop 16 text)))
+      (step ∙ ap (λ it. (sum + it) * by % prime) same_number ∙ ap (λ it. (sum + block (take 16 text)) * it % prime) same_r
+        ∙ sym (next_sum sum (block (take 16 text)) r))
+    ∙ sym (absorbed-next r (sum % prime) text some_left)
+
+power_is_positive : (count : ℕ) → 0 < 256 ^ count
+power_is_positive zero = omega
+power_is_positive (suc count) = omega (power_is_positive count, pow-suc 256 count)
+
+-- Sixteen bytes hold a number modulo 2^128.
+pub low_bytes : (count n : ℕ) → little_endian count (n % 256 ^ count) ≡ little_endian count n
+low_bytes zero n = refl
+low_bytes (suc count) n =
+    let rest = 256 ^ count in
+    let whole = 256 ^ suc count in
+    let power : whole ≡ 256 * rest = grind in
+    let some_rest : 0 < rest = power_is_positive count in
+    let cut = n % whole in
+    let times = rest * (n / whole) in
+    let parts : 256 * times + cut ≡ n =
+      omega (div-add-mod n whole, ap (λ it. it * (n / whole)) power, mul_assoc 256 rest (n / whole)) in
+    let small : cut < 256 * rest = omega (mod-lt n {m = whole} omega, power) in
+    let first : cut % 256 ≡ n % 256 = omega in
+    let next : cut / 256 ≡ n / 256 % rest =
+      let sum : n / 256 ≡ cut / 256 + times = omega in
+      sym (mod-eq_of_lt {n = cut / 256} {m = rest} omega)
+      ∙ sym (add-mul-mod_self_left (cut / 256) rest (n / whole))
+      ∙ ap (λ it. it % rest) (sym sum) in
+    λ i. first i ∷ (ap (little_endian count) next ∙ low_bytes count (n / 256)) i
+
+-- The second half of the key.
+pub second_half : (key : List ℕ)
+    → length key ≡ 32
+    → eight key 16 + 2 ^ 64 * eight key 24 ≡ of_little_endian (drop 16 key)
+second_half key long =
+    ap (λ it. eight key 16 + 2 ^ 64 * of_little_endian (take 8 it)) (sym (drop-drop 8 16 key))
+    ∙ sym (two_halves (drop 16 key) (omega (length-drop 16 key)))
+    ∙ ap of_little_endian (take_of_length-le (drop 16 key) {i = 16} (omega (length-drop 16 key)))

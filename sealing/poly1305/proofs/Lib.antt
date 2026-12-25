@@ -1,0 +1,112 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.poly1305.crate.needs use
+    absorb-prove-goal, eight-returns-goal, poly1305-loop-rest-preserved-goal, poly1305-returns-goal,
+    short_block-returns-goal
+from Rattle.poly1305.specs use absorbed, block, blocks_in, clamped, number, poly1305, prime
+from Rattle.poly1305.specs.Lemmas.Arithmetic use small_products
+from Rattle.poly1305.specs.Lemmas.Reading use
+    absorbed-done, absorbed-step, low_bytes, marked, read_one, second_half, short_block-is, two_halves, whole_block
+from native.Bits use bit_laws, digit_laws
+from native.List use drop, drop-replicate, length, length-drop, replicate, set, take, take_of_length-le
+from std.List use [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, bit_laws, digit_laws)
+
+pub eight-returns {𝓁} : eight-returns-goal {𝓁}
+eight-returns known =
+    let bytes = known.args.bytes.now in
+    let at = known.args.at in
+    known.from_le_bytes.ensures.value.0
+    ∙ ap of_little_endian (sym (
+      read_one bytes at (at + 1) 7 _ known.element-bytes.is refl
+      ∙ ap (λ it. known.element-bytes.value ∷ it) (read_one bytes (at + 1) (at + 2) 6 _ known.element-bytes-2.is omega
+      ∙ ap (λ it. known.element-bytes-2.value ∷ it) (read_one bytes (at + 2) (at + 3) 5 _ known.element-bytes-3.is omega
+      ∙ ap (λ it. known.element-bytes-3.value ∷ it) (read_one bytes (at + 3) (at + 4) 4 _ known.element-bytes-4.is omega
+      ∙ ap (λ it. known.element-bytes-4.value ∷ it) (read_one bytes (at + 4) (at + 5) 3 _ known.element-bytes-5.is omega
+      ∙ ap (λ it. known.element-bytes-5.value ∷ it) (read_one bytes (at + 5) (at + 6) 2 _ known.element-bytes-6.is omega
+      ∙ ap (λ it. known.element-bytes-6.value ∷ it) (read_one bytes (at + 6) (at + 7) 1 _ known.element-bytes-7.is omega
+      ∙ ap (λ it. known.element-bytes-7.value ∷ it) (read_one bytes (at + 7) (at + 8) 0 _ known.element-bytes-8.is omega
+      )))))))))
+
+pub absorb-prove {𝓁} : absorb-prove-goal {𝓁}
+absorb-prove known =
+    small_products (known.args.sum.0 + known.in_limbs-block.result.0) (known.args.sum.1 + known.in_limbs-block.result.1)
+      (known.args.sum.2 + known.in_limbs-block.result.2) known.args.by grind grind grind known.requires.by
+
+pub short_block-returns {𝓁} : short_block-returns-goal {𝓁}
+short_block-returns known =
+    let text = known.args.text.now in
+    let kept : known.borrow-index.new ≡ text ++ replicate (16 - length text) 0 =
+      grind (with_elements, drop-replicate {A = ℕ} (length text) 16 0) in
+    let padded = set known.borrow-index.new known.len-2.result 1 in
+    let is_padded : padded ≡ text ++ 1 ∷ replicate (15 - length text) 0 =
+      ap (λ it. set it known.len-2.result 1) kept ∙ marked text known.len-2.result known.requires known.len-2.ensures.value in
+    (λ i. known.eight.ensures.value i + 2 ^ 64 * known.eight-2.ensures.value i)
+    ∙ short_block-is text padded known.requires is_padded
+
+pub poly1305-loop-rest-preserved {𝓁} : poly1305-loop-rest-preserved-goal {𝓁}
+poly1305-loop-rest-preserved known =
+    let key = known.args.key.now in
+    let rest = known.loop-rest.rest.now in
+    let enough : 16 ≤ length rest = omega (known.len.ensures.value, known.loop-rest-test.is) in
+    let r = clamped (of_little_endian (take 16 key)) in
+    let left : known.index-rest.result.now ≡ drop 16 rest = grind in
+    let by_is : number known.multiplier-by.result ≡ r =
+      known.multiplier-by.ensures.value
+      ∙ (λ i. clamped (known.eight.ensures.value i + 2 ^ 64 * known.eight-2.ensures.value i))
+      ∙ ap clamped (sym (two_halves key omega)) in
+    let block_is : known.eight-5.result + 2 ^ 64 * known.eight-6.result + 2 ^ 128 * 1 ≡ block (take 16 rest) =
+      (λ i. known.eight-5.ensures.value i + 2 ^ 64 * known.eight-6.ensures.value i + 2 ^ 128 * 1)
+      ∙ sym (whole_block rest enough) in
+    (known.absorb-sum.ensures.small,
+      ap (λ it. absorbed r (number known.absorb-sum.result % prime) it (blocks_in it)) left
+      ∙ absorbed-step r _ (number known.loop-rest.sum) (number known.absorb-sum.result) _ rest omega by_is block_is
+          known.absorb-sum.ensures.value
+      ∙ known.loop-rest.invariant.1)
+
+pub poly1305-returns {𝓁} : poly1305-returns-goal {𝓁}
+poly1305-returns known =
+    let key = known.args.key.now in
+    let text = known.args.text.now in
+    let rest = known.loop-rest.rest.now in
+    let r = clamped (of_little_endian (take 16 key)) in
+    let s = of_little_endian (drop 16 key) in
+    let sum = known.if-not-is_empty.sum in
+    let short : length rest < 16 = omega (known.len.ensures.value, known.loop-rest-test.is) in
+    let by_is : number known.multiplier-by.result ≡ r =
+      known.multiplier-by.ensures.value
+      ∙ (λ i. clamped (known.eight.ensures.value i + 2 ^ 64 * known.eight-2.ensures.value i))
+      ∙ ap clamped (sym (two_halves key omega)) in
+    let added_is : known.added.result ≡ s =
+      omega (known.added.is, known.eight-3.ensures.value, known.eight-4.ensures.value, known.eight-4.range,
+        second_half key known.ranges.key-length) in
+    let sum_is : number sum % prime ≡ absorbed r 0 text (blocks_in text) =
+      elim known.if-not-is_empty.branch [
+        | inl way ↦
+            let some_left : 0 < length rest = grind only (known.is_empty.ensures.value, way.if-not-is_empty.is) in
+            let whole : take 16 rest ≡ rest = take_of_length-le rest {i = 16} omega in
+            let none : length (drop 16 rest) ≡ 0 = omega (length-drop 16 rest) in
+            ap (λ it. number it % prime) way.sum-is
+            ∙ sym (absorbed-done r (number way.absorb-sum-then-not-is_empty.result % prime) (drop 16 rest) none)
+            ∙ absorbed-step r _ (number known.loop-rest.sum) (number way.absorb-sum-then-not-is_empty.result) _ rest
+                some_left by_is
+                (omega way.short_block-low.ensures.value ∙ ap block (sym whole))
+                way.absorb-sum-then-not-is_empty.ensures.value
+            ∙ known.loop-rest.invariant.1
+        | inr way ↦
+            let none : length rest ≡ 0 = grind only (known.is_empty.ensures.value, way.if-not-is_empty.is) in
+            ap (λ it. number it % prime) way.sum-is
+            ∙ sym (absorbed-done r (number known.loop-rest.sum % prime) rest none)
+            ∙ known.loop-rest.invariant.1
+      ] in
+    let total : known.wrapping_add.result ≡ (absorbed r 0 text (blocks_in text) + s) % 256 ^ 16 =
+      omega (known.wrapping_add.ensures.low_bits, known.wrapping_add.range, known.low_half.ensures.value, sum_is, added_is) in
+    known.to_le_bytes.ensures.value
+    ∙ ap (little_endian 16) total
+    ∙ low_bytes 16 (absorbed r 0 text (blocks_in text) + s)

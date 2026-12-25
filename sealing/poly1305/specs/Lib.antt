@@ -1,0 +1,66 @@
+-- Poly1305 as RFC 8439 states it, section 2.5. A reader has to trust the first half of this file.
+--
+-- A text, a key and a tag are lists of bytes.
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+abbrev pub prime : ℕ
+prime = 2 ^ 130 - 5
+
+abbrev pub clamped : ℕ → ℕ
+clamped r = bit_and r 0x0ffffffc0ffffffc0ffffffc0fffffff
+
+-- A block as a number: the lowest byte comes first, and a one follows the last byte.
+abbrev pub block : List ℕ → ℕ
+block bytes = of_little_endian (bytes ++ [ 1 ])
+
+-- `blocks` blocks of 16 bytes. The last one may be short.
+unfoldable pub absorbed : (r sum : ℕ) (text : List ℕ) (blocks : ℕ) → ℕ
+absorbed r sum text zero = sum
+absorbed r sum text (suc more) =
+    absorbed r ((sum + block (take 16 text)) * r % prime) (drop 16 text) more
+
+abbrev pub blocks_in : List ℕ → ℕ
+blocks_in text = (length text + 15) / 16
+
+-- `little_endian 16` keeps the lowest 128 bits.
+abbrev pub poly1305 : (key text : List ℕ) → List ℕ
+poly1305 key text =
+    let r = clamped (of_little_endian (take 16 key)) in
+    let s = of_little_endian (drop 16 key) in
+    little_endian 16 (absorbed r 0 text (blocks_in text) + s)
+
+-- ---- How the code holds numbers. Only its inner contracts use these.
+
+abbrev pub Limbs : Type 0
+Limbs = ℕ × ℕ × ℕ
+
+abbrev pub number : Limbs → ℕ
+number limbs = limbs.0 + 2 ^ 44 * limbs.1 + 2 ^ 88 * limbs.2
+
+abbrev pub eight : (bytes : List ℕ) (at : ℕ) → ℕ
+eight bytes at = of_little_endian (take 8 (drop at bytes))
+
+abbrev pub in_limbs : (low high top : ℕ) → Limbs
+in_limbs low high top = (low % 2 ^ 44, low / 2 ^ 44 + high % 2 ^ 24 * 2 ^ 20, high / 2 ^ 24 + top * 2 ^ 40)
+
+abbrev pub IsMultiplier : Limbs → Type 0
+IsMultiplier limbs = (limbs.0 < 2 ^ 44) × (limbs.1 < 2 ^ 44) × (limbs.2 < 2 ^ 40)
+
+-- Below twice the prime.
+abbrev pub IsReduced : Limbs → Type 0
+IsReduced limbs = (limbs.0 < 2 ^ 44) × (limbs.1 < 2 ^ 44) × (limbs.2 ≤ 2 ^ 42)
+
+abbrev pub AreSmallProducts : (a b c : ℕ) (by : Limbs) → Type 0
+AreSmallProducts a b c by =
+    (a * by.0 ≤ 2 ^ 89) × (a * by.1 ≤ 2 ^ 89) × (a * by.2 ≤ 2 ^ 85)
+    × (b * by.0 ≤ 2 ^ 89) × (b * by.1 ≤ 2 ^ 89) × (b * by.2 ≤ 2 ^ 85)
+    × (c * by.0 ≤ 2 ^ 87) × (c * by.1 ≤ 2 ^ 87) × (c * by.2 ≤ 2 ^ 83)

@@ -1,0 +1,134 @@
+//! Poly1305, RFC 8439, section 2.5.
+//!
+//! The arithmetic is ported from `curdle` by Oddur Sigurdsson, https://github.com/oddurs/curdle, file `chacha_poly/src/lib.rt`,
+//! licensed MIT, with its proof of one step. A number is three limbs in base 2^44.
+//!
+//! What differs, and why: the code has a contract that the tag is the standard's, so the reading of a text and the last
+//! reduction have been written anew for short proofs. Neither branches on a secret.
+
+#![targets("x86_64-linux")]
+#![total]
+
+/// The number `.0 + 2^44 * .1 + 2^88 * .2`.
+type Limbs = (u64, u64, u64);
+
+/// The tag of a text under a key. A key is for one text only: two tags under one key give it away.
+pub fn poly1305(key: &[u8; 32], text: &[u8]) -> [u8; 16]
+    ensures { result ≡ specs.poly1305 key.now text.now }
+{
+    let by = multiplier(eight(key, 0), eight(key, 8));
+    let added = eight(key, 16) as u128 + ((eight(key, 24) as u128) << 64);
+
+    let mut sum = (0, 0, 0);
+    let mut rest = text;
+    while rest.len() >= 16 {
+        sum = absorb(sum, by, eight(rest, 0), eight(rest, 8), 1);
+        rest = &rest[16..];
+    }
+
+    if !rest.is_empty() {
+        let (low, high) = short_block(rest);
+        sum = absorb(sum, by, low, high, 0);
+    }
+
+    low_half(sum).wrapping_add(added).to_le_bytes()
+}
+
+#[inline]
+fn eight(bytes: &[u8], at: usize) -> u64
+    requires { at + 8 ≤ length bytes.now }
+    ensures { result ≡ specs.eight bytes.now at }
+{
+    u64::from_le_bytes([
+        bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3],
+        bytes[at + 4], bytes[at + 5], bytes[at + 6], bytes[at + 7],
+    ])
+}
+
+/// What is left of a text, with a one behind its last byte.
+fn short_block(text: &[u8]) -> (u64, u64)
+    requires { length text.now < 16 }
+    ensures { result.0 + 2 ^ 64 * result.1 ≡ specs.block text.now }
+{
+    let mut padded = [0; 16];
+    padded[..text.len()].copy_from_slice(text);
+    padded[text.len()] = 1;
+    (eight(&padded, 0), eight(&padded, 8))
+}
+
+/// The first half of the key, with the bits cleared that the standard wants clear.
+#[inline]
+fn multiplier(low: u64, high: u64) -> Limbs
+    ensures small { specs.IsMultiplier result }
+    ensures value { specs.number result ≡ specs.clamped (low + 2 ^ 64 * high) }
+{
+    in_limbs(low & 0x0fff_fffc_0fff_ffff, high & 0x0fff_fffc_0fff_fffc, 0)
+}
+
+/// Cuts `low + 2^64 * high + 2^128 * top` into limbs.
+#[inline]
+fn in_limbs(low: u64, high: u64, top: u64) -> Limbs
+    requires { top ≤ 1 }
+    ensures { result ≡ specs.in_limbs low high top }
+{
+    let middle = (low >> 44) + ((high & 0xff_ffff) << 20);
+    (low & 0xfff_ffff_ffff, middle, (high >> 24) + (top << 40))
+}
+
+/// Adds a block, multiplies, and reduces modulo 2^130 - 5 as far as the next step needs it.
+#[inline]
+fn absorb(sum: Limbs, by: Limbs, low: u64, high: u64, top: u64) -> Limbs
+    requires sum { specs.IsReduced sum }
+    requires by { specs.IsMultiplier by }
+    requires top { top ≤ 1 }
+    ensures small { specs.IsReduced result }
+    ensures value {
+        specs.number result % specs.prime
+            ≡ (specs.number sum + (low + 2 ^ 64 * high + 2 ^ 128 * top)) * specs.number by % specs.prime
+    }
+{
+    let block = in_limbs(low, high, top);
+    let a = ((sum.0 + block.0) as u128, (sum.1 + block.1) as u128, (sum.2 + block.2) as u128);
+    let r = (by.0 as u128, by.1 as u128, by.2 as u128);
+
+    prove! { specs.AreSmallProducts (sum.0 + block.0) (sum.1 + block.1) (sum.2 + block.2) by };
+
+    // 2^132 is 20 modulo the prime.
+    let folded = (r.1 * 20, r.2 * 20);
+
+    let low = a.0 * r.0 + a.1 * folded.1 + a.2 * folded.0;
+    let middle = a.0 * r.1 + a.1 * r.0 + a.2 * folded.1;
+    let high = a.0 * r.2 + a.1 * r.1 + a.2 * r.0;
+    carried(low, middle, high)
+}
+
+/// Takes the carries from limb to limb, and from the last one to the first, where 2^130 counts 5.
+#[inline]
+fn carried(low: u128, middle: u128, high: u128) -> Limbs
+    requires { (low < 2 ^ 93) × (middle < 2 ^ 91) × (high < 2 ^ 90) }
+    ensures small { specs.IsReduced result }
+    ensures value {
+        specs.number result % specs.prime ≡ (low + 2 ^ 44 * middle + 2 ^ 88 * high) % specs.prime
+    }
+{
+    let middle = middle + (low >> 44);
+    let high = high + (middle >> 44);
+
+    let first = (low & 0xfff_ffff_ffff) as u64 + (high >> 42) as u64 * 5;
+    let second = (middle & 0xfff_ffff_ffff) as u64 + (first >> 44);
+    let third = (high & 0x3ff_ffff_ffff) as u64 + (second >> 44);
+    (first & 0xfff_ffff_ffff, second & 0xfff_ffff_ffff, third)
+}
+
+/// The number modulo the prime, and of that the lowest 128 bits.
+#[inline]
+fn low_half(sum: Limbs) -> u128
+    requires { specs.IsReduced sum }
+    ensures { result ≡ specs.number sum % specs.prime % 2 ^ 128 }
+{
+    // The number is at least the prime just if five more reach 2^130. Then five more are also what the prime less leaves
+    // of the lowest bits.
+    let over = (sum.2 + ((sum.1 + ((sum.0 + 5) >> 44)) >> 44)) >> 42;
+    let whole = (sum.0 as u128) + ((sum.1 as u128) << 44);
+    whole.wrapping_add((sum.2 as u128) << 88).wrapping_add((over * 5) as u128)
+}
