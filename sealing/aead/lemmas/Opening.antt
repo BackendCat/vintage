@@ -1,0 +1,82 @@
+-- What was sealed opens to the same text, and nothing else opens.
+
+from Prim.Native.Nat use bit_or, bit_xor, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.aead.specs use seal, tag
+from Rattle.chacha20.specs use chacha20
+from Rattle.chacha20.specs.Lemmas.Back use back, length-chacha20
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from native.Bits use bit_or-eq-zero_iff, bit_xor-eq-zero_iff
+from native.List use
+    drop, drop_left, get_elem?, length, length-append, length-drop, take, take-append-drop, take_left
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub length-tag : (key nonce hidden : List ℕ) → length (tag key nonce hidden) ≡ 16
+unfolding tag
+length-tag key nonce hidden = refl
+
+pub length-seal : (key nonce text : List ℕ) → length (seal key nonce text) ≡ length text + 16
+unfolding seal
+length-seal key nonce text =
+    let hidden = chacha20 key 1 nonce text in
+    omega (length-append hidden (tag key nonce hidden), length-tag key nonce hidden, length-chacha20 key 1 nonce text)
+
+-- With the right tag, `sealed` is the seal of what is hidden in it.
+pub seal_of_opened : (key nonce sealed : List ℕ) (at : ℕ)
+    → tag key nonce (take at sealed) ≡ drop at sealed
+    → seal key nonce (chacha20 key 1 nonce (take at sealed)) ≡ sealed
+unfolding seal
+seal_of_opened key nonce sealed at right_tag =
+    ap (λ it. it ++ tag key nonce it) (back key 1 nonce (take at sealed))
+    ∙ ap (λ it. take at sealed ++ it) right_tag
+    ∙ take-append-drop at sealed
+
+-- A seal has the right tag, and what is hidden in it is the text.
+pub parts_of_seal : (key nonce text sealed : List ℕ) (at : ℕ)
+    → seal key nonce text ≡ sealed
+    → at + 16 ≡ length sealed
+    → (tag key nonce (take at sealed) ≡ drop at sealed) × (chacha20 key 1 nonce (take at sealed) ≡ text)
+unfolding seal
+parts_of_seal key nonce text sealed at is_seal place =
+    let hidden = chacha20 key 1 nonce text in
+    let whole = hidden ++ tag key nonce hidden in
+    let at_is : at ≡ length hidden =
+      omega (ap length is_seal, length-append hidden (tag key nonce hidden), length-tag key nonce hidden) in
+    let front : take at sealed ≡ hidden =
+      (λ i. take (at_is i) (sym is_seal i)) ∙ take_left hidden (tag key nonce hidden) in
+    let behind : drop at sealed ≡ tag key nonce hidden =
+      (λ i. drop (at_is i) (sym is_seal i)) ∙ drop_left hidden (tag key nonce hidden) in
+    (ap (tag key nonce) front ∙ sym behind, ap (chacha20 key 1 nonce) front ∙ back key 1 nonce text)
+
+-- ---- Two lists of bytes compared one by one
+
+pushed_apart : (front back : List ℕ) (x y : ℕ) → front ++ [ x ] ≡ back ++ [ y ] → (front ≡ back) × (x ≡ y)
+pushed_apart [] [] x y same = (refl, cc)
+pushed_apart [] (b ∷ []) x y same = absurd cc
+pushed_apart [] (b ∷ c ∷ back) x y same = absurd cc
+pushed_apart (a ∷ []) [] x y same = absurd cc
+pushed_apart (a ∷ c ∷ front) [] x y same = absurd cc
+pushed_apart (a ∷ front) (b ∷ back) x y same =
+    let rest = pushed_apart front back x y (cc only same) in
+    let head : a ≡ b = cc only same in
+    (cc only (head, rest.0), rest.1)
+
+-- One more byte: no difference so far, and none here.
+pub one_more : (left right : List ℕ) (i x y difference : ℕ)
+    → get_elem? left i ≡ some x
+    → get_elem? right i ≡ some y
+    → (difference ≡ 0) ↔ (take i left ≡ take i right)
+    → (bit_or difference (bit_xor x y) ≡ 0) ↔ (take (i + 1) left ≡ take (i + 1) right)
+one_more left right i x y difference is_x is_y so_far =
+    let grown_left = take_next left i is_x in
+    let grown_right = take_next right i is_y in
+    (λ none.
+        let parts = (bit_or-eq-zero_iff difference (bit_xor x y)).0 none in
+        let same : x ≡ y = (bit_xor-eq-zero_iff x y).0 parts.1 in
+        grown_left ∙ rw (so_far.0 parts.0, same) (sym grown_right),
+      λ same.
+        let parts = pushed_apart _ _ x y (sym grown_left ∙ same ∙ grown_right) in
+        (bit_or-eq-zero_iff difference (bit_xor x y)).1
+          (so_far.1 parts.0, (bit_xor-eq-zero_iff x y).1 parts.1))

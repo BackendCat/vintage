@@ -1,0 +1,128 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.aead.crate.needs use
+    is_same-loop-i-preserved-goal, is_same-returns-goal, open-returns-goal, open-returns-then-len-lt16-goal,
+    open-returns-then-not-is_same-goal, seal-returns-goal, tag-returns-goal
+from Rattle.aead.specs use one_time_key, seal, tag, tagged
+from Rattle.aead.specs.Lemmas.Opening use length-seal, one_more, parts_of_seal, seal_of_opened
+from Rattle.chacha20.specs use chacha20, mask
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.poly1305.specs use poly1305
+from RattleLanguage.Target use address_space
+from native.List use drop, length, replicate, take, take-replicate, take_of_length-le
+from std.Bool use false, true
+from std.List use append-nil, append_assoc, ◌++◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
+
+pub seal-returns {𝓁} : seal-returns-goal {𝓁}
+unfolding seal
+seal-returns known =
+    let hidden_is = known.chacha20-sealed.ensures.value in
+    let same : known.deref.result.now ≡ known.chacha20-sealed.result = grind in
+    let whole : known.borrow-extend_from_slice.new ≡ known.chacha20-sealed.result ++ known.tag-tag.result =
+      grind only (with_lists, known.extend_from_slice.ensures.value) in
+    whole
+    ∙ ap (λ it. known.chacha20-sealed.result ++ it)
+        (known.tag-tag.ensures.value ∙ ap (tag known.args.key.now known.args.nonce.now) same)
+    ∙ ap (λ it. it ++ tag known.args.key.now known.args.nonce.now it) hidden_is
+
+pub tag-returns {𝓁} : tag-returns-goal {𝓁}
+unfolding tag replicate
+tag-returns known =
+    let hidden = known.args.hidden.now in
+    let count = (16 - length hidden % 16) % 16 in
+    let once : known.borrow-copy_from_slice.new ≡ one_time_key known.args.key.now known.args.nonce.now =
+      let cut : known.borrow-copy_from_slice.new ≡ take 32 known.mask.result = grind in
+      cut ∙ ap (take 32) known.mask.ensures.value in
+    let first : known.borrow-extend_from_slice.new ≡ hidden =
+      grind only (with_lists, known.with_capacity-message.ensures.value, known.extend_from_slice.ensures.value) in
+    let padding : known.index-2.result.now ≡ replicate count 0 =
+      known.index-2.ensures.value
+      ∙ take-replicate ((16 - known.len-2.result % 16) % 16) 16 0
+      ∙ ap (λ n. replicate n 0) omega in
+    let second : known.borrow-extend_from_slice-2.new ≡ known.borrow-extend_from_slice.new ++ known.index-2.result.now =
+      grind only (with_lists, known.extend_from_slice-2.ensures.value) in
+    let third : known.borrow-extend_from_slice-3.new ≡ known.borrow-extend_from_slice-2.new ++ known.to_le_bytes.result =
+      grind only (with_lists, known.extend_from_slice-3.ensures.value) in
+    let fourth : known.borrow-extend_from_slice-4.new ≡ known.borrow-extend_from_slice-3.new ++ known.to_le_bytes-2.result =
+      grind only (with_lists, known.extend_from_slice-4.ensures.value) in
+    let read : known.deref-2.result.now ≡ known.borrow-extend_from_slice-4.new = grind only (known.deref-2.ensures.value) in
+    let length_is : known.to_le_bytes-2.result ≡ little_endian 8 (length hidden) =
+      known.to_le_bytes-2.ensures.value ∙ ap (little_endian 8) known.len-3.ensures.value in
+    let message : known.deref-2.result.now ≡ tagged hidden =
+      read ∙ fourth
+      ∙ (λ i. third i ++ length_is i)
+      ∙ (λ i. second i ++ known.to_le_bytes.ensures.value i ++ little_endian 8 (length hidden))
+      ∙ (λ i. first i ++ padding i ++ little_endian 8 0 ++ little_endian 8 (length hidden)) in
+    known.poly1305.ensures.value ∙ (λ i. poly1305 (once i) (message i))
+
+pub open-returns-then-len-lt16 {𝓁} : open-returns-then-len-lt16-goal {𝓁}
+open-returns-then-len-lt16 known text =
+    (λ opened. absurd cc,
+      λ is_seal.
+        absurd (omega (ap length is_seal, length-seal known.args.key.now known.args.nonce.now text,
+          known.if-len-lt16.is, known.len.ensures.value)))
+
+pub open-returns-then-not-is_same {𝓁} : open-returns-then-not-is_same-goal {𝓁}
+open-returns-then-not-is_same known text =
+    let at = known.len-2.result - 16 in
+    (λ opened. absurd cc,
+      λ is_seal.
+        let parts = parts_of_seal known.args.key.now known.args.nonce.now text known.args.sealed.now at is_seal
+          (omega (known.if-len-lt16.is, known.len.ensures.value, known.len-2.ensures.value)) in
+        let same : known.tag.result ≡ known.split_at-hidden.result.1.now =
+          known.tag.ensures.value
+          ∙ ap (tag known.args.key.now known.args.nonce.now) known.split_at-hidden.ensures.front
+          ∙ parts.0
+          ∙ sym known.split_at-hidden.ensures.rest in
+        absurd (cc only (known.is_same.ensures.value.1 same, known.if-not-is_same.is)))
+
+pub open-returns {𝓁} : open-returns-goal {𝓁}
+open-returns known text =
+    let key = known.args.key.now in
+    let nonce = known.args.nonce.now in
+    let sealed = known.args.sealed.now in
+    let at = known.len-2.result - 16 in
+    let opened_is : known.chacha20.result ≡ chacha20 key 1 nonce (take at sealed) =
+      known.chacha20.ensures.value ∙ ap (chacha20 key 1 nonce) known.split_at-hidden.ensures.front in
+    let right_tag : tag key nonce (take at sealed) ≡ drop at sealed =
+      ap (tag key nonce) (sym known.split_at-hidden.ensures.front)
+      ∙ sym known.tag.ensures.value
+      ∙ known.is_same.ensures.value.0 known.if-not-is_same.is
+      ∙ known.split_at-hidden.ensures.rest in
+    (λ opened.
+        let is_text : known.chacha20.result ≡ text = cc only opened in
+        ap (seal key nonce) (sym is_text ∙ opened_is) ∙ seal_of_opened key nonce sealed at right_tag,
+      λ is_seal.
+        let parts = parts_of_seal key nonce text sealed at is_seal
+          (omega (known.if-len-lt16.is, known.len.ensures.value, known.len-2.ensures.value)) in
+        ap some (opened_is ∙ parts.1))
+
+next_index : (i count words : ℕ) → i < count → count < words → (i + 1) % words ≡ i + 1
+next_index i count words below fits = grind
+
+pub is_same-loop-i-preserved {𝓁} : is_same-loop-i-preserved-goal {𝓁}
+is_same-loop-i-preserved known =
+    rw (known.difference.is, next_index known.loop-i.i _ _ known.loop-i-test.is known.len.range)
+      (one_more known.args.left.now known.args.right.now known.loop-i.i known.element-left.value known.element-right.value
+        known.loop-i.difference known.element-left.is known.element-right.is known.loop-i.invariant)
+
+pub is_same-returns {𝓁} : is_same-returns-goal {𝓁}
+is_same-returns known =
+    let left = known.args.left.now in
+    let right = known.args.right.now in
+    let i = known.loop-i.i in
+    let whole_left : take i left ≡ left = take_of_length-le left {i = i} (omega (known.len.ensures.value, known.loop-i-test.is)) in
+    let whole_right : take i right ≡ right =
+      take_of_length-le right {i = i} (omega (known.len.ensures.value, known.loop-i-test.is, known.requires)) in
+    (λ none.
+        let zero_there : known.loop-i.difference ≡ 0 = grind only none in
+        sym whole_left ∙ known.loop-i.invariant.0 zero_there ∙ whole_right,
+      λ same.
+        let zero_there : known.loop-i.difference ≡ 0 = known.loop-i.invariant.1 (whole_left ∙ same ∙ sym whole_right) in
+        grind only zero_there)

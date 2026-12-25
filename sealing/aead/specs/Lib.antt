@@ -1,0 +1,29 @@
+-- ChaCha20-Poly1305 as RFC 8439 states it, sections 2.6 and 2.8, for a text without associated data. A reader has to trust
+-- this file.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌
+from Rattle.chacha20.specs use chacha20, mask
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.poly1305.specs use poly1305
+from native.List use length, replicate, take
+from std.List use List, ◌++◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- Section 2.6: block 0 gives the key of the tag, and the text starts at block 1.
+abbrev pub one_time_key : (key nonce : List ℕ) → List ℕ
+one_time_key key nonce = take 32 (mask key 0 nonce)
+
+-- Zeros up to a whole block, and the lengths of the associated data and of the text.
+abbrev pub tagged : (hidden : List ℕ) → List ℕ
+tagged hidden =
+    hidden ++ replicate ((16 - length hidden % 16) % 16) 0 ++ little_endian 8 0 ++ little_endian 8 (length hidden)
+
+unfoldable pub tag : (key nonce hidden : List ℕ) → List ℕ
+tag key nonce hidden = poly1305 (one_time_key key nonce) (tagged hidden)
+
+unfoldable pub seal : (key nonce text : List ℕ) → List ℕ
+seal key nonce text = let hidden = chacha20 key 1 nonce text in hidden ++ tag key nonce hidden

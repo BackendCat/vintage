@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.aead.crate.given use is_same-given
+from native.List use take
+from std.Logic use ◌↔◌
+from std.Path use ◌≡◌
+
+abbrev pub is_same {𝓁} : is_same-given {𝓁, _}
+is_same = record {
+  loop-i = λ now. (now.difference ≡ 0) ↔ (take now.i now.left.now ≡ take now.i now.right.now);
+}
