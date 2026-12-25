@@ -1,0 +1,24 @@
+-- The text line by line.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.armor.specs use END, behind_begin, in_lines, last_line
+from Rattle.matrix_encoding.specs use to_base64
+from native.List use drop, drop_left, length, length-append, take, take_left
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub one_more_line : (line more : List ℕ) → length line ≡ 48 → behind_begin (line ++ more) ≡ to_base64 line ++ 10 ∷ behind_begin more
+unfolding behind_begin
+one_more_line line more full =
+    let count : length (line ++ more) / 48 ≡ suc (length more / 48) = omega (length-append line more, full) in
+    ap (λ n. in_lines n (line ++ more) ++ END ++ [ 10 ]) count
+    ∙ ap (λ n. to_base64 (take n (line ++ more)) ++ 10 ∷ in_lines (length more / 48) (drop n (line ++ more)) ++ END ++ [ 10 ]) (sym full)
+    ∙ (λ i. to_base64 (take_left line more i) ++ 10 ∷ in_lines (length more / 48) (drop_left line more i) ++ END ++ [ 10 ])
+    ∙ ap (λ l. l ++ [ 10 ]) (append_assoc (to_base64 line) (10 ∷ in_lines (length more / 48) more) END)
+    ∙ append_assoc (to_base64 line) (10 ∷ in_lines (length more / 48) more ++ END) [ 10 ]
+
+pub no_more_lines : (bytes : List ℕ) → length bytes < 48 → behind_begin bytes ≡ last_line bytes ++ END ++ [ 10 ]
+unfolding behind_begin
+no_more_lines bytes short =
+    let none : length bytes / 48 ≡ 0 = omega only (short) in
+    ap (λ n. in_lines n bytes ++ END ++ [ 10 ]) none

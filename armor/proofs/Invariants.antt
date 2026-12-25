@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ
+from Rattle.armor.crate.given use impl-Reader-push-given, impl-Writer-push-given, more_space-given
+from Rattle.armor.specs use AreSpaces, behind_begin
+from Rattle.armor.specs.Lemmas.Lines use IsReadSoFar
+from native.List use length
+from std.List use List, ◌++◌
+from std.Logic use ◌↔◌
+from std.Path use ◌≡◌
+
+abbrev pub impl-Writer-push {𝓁} : impl-Writer-push-given {𝓁, _}
+impl-Writer-push = record {
+  loop-rest = λ now. (more : List ℕ) → behind_begin (now.held ++ more) ≡ now.text ++ behind_begin (now.rest.now ++ more);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub impl-Reader-push {𝓁} : impl-Reader-push-given {𝓁, _}
+impl-Reader-push = record {
+  loop-rest = λ now. IsReadSoFar now.place-initial now.held now.place now.bytes now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub more_space {𝓁} : more_space-given {𝓁, _}
+more_space = record {
+  loop-byte = λ now. AreSpaces now.line.now ↔ AreSpaces now.byte-iterator;
+}

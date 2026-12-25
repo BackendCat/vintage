@@ -1,0 +1,104 @@
+-- The text of some bytes stands for them.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.armor.specs use
+    AreBytes, BEGIN, END, HasNoEnd, IsRest, IsText, behind_begin, ends, in_lines, last_line, next, padded, text
+from Rattle.armor.specs.Lemmas.Symbols use padded_no_end
+from Rattle.armor.types use AtEnd, Before, Behind, Inside, Place
+from Rattle.header.specs.Lemmas.Reading use base64_no_end
+from Rattle.matrix_encoding.specs use padding, to_base64
+from Rattle.matrix_encoding.specs.Lemmas.Base64 use to_base64-group, to_base64-nil
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, length-drop, length-take_of_le, take, take-append-drop
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The first and the last line
+
+has_end : List ℕ → Bool
+has_end [] = false
+has_end (byte ∷ rest) = cond (eqb byte 10) true (has_end rest)
+
+none_there : (line : List ℕ) → has_end line ≡ false → HasNoEnd line
+unfolding has_end
+none_there [] _ = tt
+none_there (byte ∷ rest) clean = go (none_there rest) (eqb byte 10) refl clean
+  where
+    go : (has_end rest ≡ false → HasNoEnd rest) → (is : Bool) → eqb byte 10 ≡ is → cond is true (has_end rest) ≡ false → HasNoEnd (byte ∷ rest)
+    go ih true _ clean = absurd (cc only (clean))
+    go ih false differs clean = (grind only (differs), ih clean)
+
+begin_no_end : HasNoEnd BEGIN
+unfolding has_end
+begin_no_end = none_there BEGIN refl
+
+end_no_end : HasNoEnd END
+unfolding has_end
+end_no_end = none_there END refl
+
+-- ---- Parts of a list of bytes
+
+bytes_take : (n : ℕ) (bytes : List ℕ) → AreBytes bytes → AreBytes (take n bytes)
+bytes_take zero bytes _ i byte is = absurd (cc only (is))
+bytes_take (suc n) [] all i byte is = all i byte is
+bytes_take (suc n) (x ∷ bytes) all zero byte is = all zero byte is
+bytes_take (suc n) (x ∷ bytes) all (suc i) byte is = bytes_take n bytes (λ i. all (suc i)) i byte is
+
+bytes_drop : (n : ℕ) (bytes : List ℕ) → AreBytes bytes → AreBytes (drop n bytes)
+bytes_drop zero bytes all = all
+bytes_drop (suc n) [] all = all
+bytes_drop (suc n) (x ∷ bytes) all = bytes_drop n bytes (λ i. all (suc i))
+
+-- ---- A full line has no padding
+
+whole_groups : (bytes : List ℕ) → length bytes % 3 ≡ 0 → length (to_base64 bytes) % 4 ≡ 0
+whole_groups [] _ = ap (λ l. length l % 4) to_base64-nil
+whole_groups (a ∷ []) three = absurd (grind only (three))
+whole_groups (a ∷ b ∷ []) three = absurd (grind only (three))
+whole_groups (a ∷ b ∷ c ∷ rest) three =
+    grind only (ap length (to_base64-group a b c rest), whole_groups rest (grind only (three)))
+
+full_line : (piece : List ℕ) → length piece ≡ 48 → to_base64 piece ≡ padded piece
+full_line piece full =
+    let four : length (to_base64 piece) % 4 ≡ 0 = whole_groups piece (ap (λ n. n % 3) full) in
+    let none : padding (to_base64 piece) ≡ [] =
+      ap (λ n. cond (eqb n 2) [ 61, 61 ] (cond (eqb n 3) [ 61 ] [])) four in
+    sym (ap (λ l. to_base64 piece ++ l) none ∙ append-nil (to_base64 piece))
+
+-- ---- Texts
+
+end_inside : IsRest Inside (END ++ [ 10 ]) []
+end_inside = next Inside (Behind 0) (END ++ [ 10 ]) [] END [] [] [] refl refl end_no_end (inl refl, refl, refl) (ends 0)
+
+end_behind : IsRest AtEnd (END ++ [ 10 ]) []
+end_behind = next AtEnd (Behind 0) (END ++ [ 10 ]) [] END [] [] [] refl refl end_no_end (inl refl, refl, refl) (ends 0)
+
+from_inside : (full : ℕ) (bytes : List ℕ) → length bytes / 48 ≡ full → AreBytes bytes
+    → IsRest Inside (in_lines full bytes ++ END ++ [ 10 ]) bytes
+from_inside zero [] _ _ = end_inside
+from_inside zero (x ∷ bytes) short all =
+    let line = padded (x ∷ bytes) in
+    next Inside AtEnd _ (x ∷ bytes) line (END ++ [ 10 ]) (x ∷ bytes) []
+      (ap (λ l. l ++ [ 10 ]) (append_assoc line [ 10 ] END) ∙ append_assoc line (10 ∷ END) [ 10 ])
+      (sym (append-nil (x ∷ bytes))) (padded_no_end (x ∷ bytes))
+      (all, omega, omega only (short), inl refl) end_behind
+from_inside (suc full) bytes long all =
+    let piece = take 48 bytes in
+    let rest = drop 48 bytes in
+    let size : length piece ≡ 48 = length-take_of_le 48 bytes (omega only (long)) in
+    let left : length rest / 48 ≡ full = omega (length-drop 48 bytes, long) in
+    next Inside Inside _ bytes (to_base64 piece) (in_lines full rest ++ END ++ [ 10 ]) piece rest
+      (ap (λ l. l ++ [ 10 ]) (append_assoc (to_base64 piece) (10 ∷ in_lines full rest) END)
+       ∙ append_assoc (to_base64 piece) (10 ∷ in_lines full rest ++ END) [ 10 ])
+      (sym (take-append-drop 48 bytes)) (base64_no_end piece)
+      (bytes_take 48 bytes all, size, inl (full_line piece size))
+      (from_inside full rest left (bytes_drop 48 bytes all))
+
+pub round_trip : (bytes : List ℕ) → AreBytes bytes → IsText (text bytes) bytes
+unfolding behind_begin
+round_trip bytes all =
+    next (Before 0) Inside (text bytes) bytes BEGIN (behind_begin bytes) [] bytes (append_assoc BEGIN [ 10 ] (behind_begin bytes)) refl
+      begin_no_end (inl refl, refl) (from_inside (length bytes / 48) bytes refl all)

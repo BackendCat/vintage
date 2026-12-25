@@ -1,0 +1,124 @@
+-- What stands in Base64 and what doesn't.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.armor.specs use BEGIN, END, EndsAs, HasNoEnd, HasNoReturn, padded
+from Rattle.header.specs.Lemmas.Reading use base64_no_end, no_end-append
+from Rattle.matrix_encoding.specs use padding, symbol, to_base64
+from Rattle.matrix_encoding.specs.Lemmas.Base64 use to_base64-group, to_base64-nil, to_base64-one, to_base64-two
+from native.Bool use eqb
+from native.List use length, length-append
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌↔◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Carriage returns
+
+no_return-append : (a b : List ℕ) → HasNoReturn a → HasNoReturn b → HasNoReturn (a ++ b)
+no_return-append [] b _ in_b = in_b
+no_return-append (x ∷ a) b in_a in_b = (in_a.0, no_return-append a b in_a.1 in_b)
+
+pub not_at_end : (a : List ℕ) → ¬ HasNoReturn (a ++ [ 13 ])
+not_at_end [] none = none.0 refl
+not_at_end (x ∷ a) none = not_at_end a none.1
+
+symbol_no_return : (value : ℕ) → symbol value ≢ 13
+symbol_no_return value = grind
+
+base64_no_return : (bytes : List ℕ) → HasNoReturn (to_base64 bytes)
+base64_no_return [] = subst HasNoReturn (sym to_base64-nil) tt
+base64_no_return (a ∷ []) =
+    subst HasNoReturn (sym (to_base64-one a)) (symbol_no_return (a / 4), (symbol_no_return (a % 4 * 16), tt))
+base64_no_return (a ∷ b ∷ []) =
+    subst HasNoReturn (sym (to_base64-two a b))
+      (symbol_no_return (a / 4), (symbol_no_return (a % 4 * 16 + b / 16), (symbol_no_return (b % 16 * 4), tt)))
+base64_no_return (a ∷ b ∷ c ∷ rest) =
+    subst HasNoReturn (sym (to_base64-group a b c rest))
+      (symbol_no_return (a / 4), (symbol_no_return (a % 4 * 16 + b / 16),
+        (symbol_no_return (b % 16 * 4 + c / 64), (symbol_no_return (c % 64), base64_no_return rest))))
+
+pub one_or_two : (P : List ℕ → Type 0) → P [ 61, 61 ] → P [ 61 ] → P [] → (text : List ℕ) → P (padding text)
+one_or_two P both one none text = go (eqb (length text % 4) 2) (eqb (length text % 4) 3)
+  where
+    go : (two three : Bool) → P (cond two [ 61, 61 ] (cond three [ 61 ] []))
+    go true _ = both
+    go false true = one
+    go false false = none
+
+pub padded_no_return : (bytes : List ℕ) → HasNoReturn (padded bytes)
+padded_no_return bytes =
+    no_return-append (to_base64 bytes) (padding (to_base64 bytes)) (base64_no_return bytes)
+      (one_or_two HasNoReturn (omega, (omega, tt)) (omega, tt) tt (to_base64 bytes))
+
+pub padded_no_end : (bytes : List ℕ) → HasNoEnd (padded bytes)
+padded_no_end bytes =
+    no_end-append (to_base64 bytes) (padding (to_base64 bytes)) (base64_no_end bytes)
+      (one_or_two HasNoEnd (omega, (omega, tt)) (omega, tt) tt (to_base64 bytes))
+
+has_return : List ℕ → Bool
+has_return [] = false
+has_return (byte ∷ rest) = cond (eqb byte 13) true (has_return rest)
+
+none_there : (text : List ℕ) → has_return text ≡ false → HasNoReturn text
+unfolding has_return
+none_there [] _ = tt
+none_there (byte ∷ rest) none = go (none_there rest) (eqb byte 13) refl none
+  where
+    go : (has_return rest ≡ false → HasNoReturn rest) → (is : Bool) → eqb byte 13 ≡ is → cond is true (has_return rest) ≡ false → HasNoReturn (byte ∷ rest)
+    go ih true _ rest_has_none = absurd (cc only (rest_has_none))
+    go ih false differs rest_has_none = (grind only (differs), ih rest_has_none)
+
+pub begin_no_return : HasNoReturn BEGIN
+unfolding has_return
+begin_no_return = none_there BEGIN refl
+
+pub end_no_return : HasNoReturn END
+unfolding has_return
+end_no_return = none_there END refl
+
+-- ---- The first sign
+
+symbol_no_dash : (value : ℕ) → symbol value ≢ 45
+symbol_no_dash value = grind
+
+pub not_begun_by_dash : (bytes rest : List ℕ) → padded bytes ≢ 45 ∷ rest
+not_begun_by_dash [] rest same = absurd (cc only (same, ap (λ t. t ++ padding t) to_base64-nil))
+not_begun_by_dash (a ∷ []) rest same = absurd (symbol_no_dash (a / 4) (cc only (same, ap (λ t. t ++ padding t) (to_base64-one a))))
+not_begun_by_dash (a ∷ b ∷ []) rest same = absurd (symbol_no_dash (a / 4) (cc only (same, ap (λ t. t ++ padding t) (to_base64-two a b))))
+not_begun_by_dash (a ∷ b ∷ c ∷ more) rest same =
+    absurd (symbol_no_dash (a / 4) (cc only (same, ap (λ t. t ++ padding t) (to_base64-group a b c more))))
+
+-- ---- Length
+
+base64_length : (bytes : List ℕ) → length (to_base64 bytes) ≤ 2 * length bytes
+base64_length [] = grind only (ap length to_base64-nil)
+base64_length (a ∷ []) = grind only (ap length (to_base64-one a))
+base64_length (a ∷ b ∷ []) = grind only (ap length (to_base64-two a b))
+base64_length (a ∷ b ∷ c ∷ rest) = grind only (ap length (to_base64-group a b c rest), base64_length rest)
+
+pub padded_length : (bytes : List ℕ) → length (padded bytes) ≤ 2 * length bytes + 2
+padded_length bytes =
+    let end : length (padding (to_base64 bytes)) ≤ 2 =
+      one_or_two (λ end. length end ≤ 2) omega omega omega (to_base64 bytes) in
+    omega only (length-append (to_base64 bytes) (padding (to_base64 bytes)), base64_length bytes, end)
+
+pub ends_as_length : (content line : List ℕ) → EndsAs content line → length line ≤ length content + 1
+ends_as_length content line (inl is) = omega only (ap length is)
+ends_as_length content line (inr is) = omega only (ap length is, length-append content [ 13 ])
+
+pub same_front : (a b : List ℕ) → a ++ [ 13 ] ≡ b ++ [ 13 ] → a ≡ b
+same_front [] [] _ = refl
+same_front [] (y ∷ []) same = absurd (cc only (same))
+same_front [] (y ∷ z ∷ b) same = absurd (cc only (same))
+same_front (x ∷ []) [] same = absurd (cc only (same))
+same_front (x ∷ z ∷ a) [] same = absurd (cc only (same))
+same_front (x ∷ a) (y ∷ b) same =
+    let first : x ≡ y = cc only (same) in
+    let ih = same_front a b (cc only (same)) in
+    λ i. first i ∷ ih i
+
+pub one_end : (a b : List ℕ) → HasNoReturn a → HasNoReturn b → (line : List ℕ) → EndsAs a line → EndsAs b line → a ≡ b
+one_end a b in_a in_b line (inl p) (inl q) = sym p ∙ q
+one_end a b in_a in_b line (inl p) (inr q) = absurd (not_at_end b (subst HasNoReturn (sym p ∙ q) in_a))
+one_end a b in_a in_b line (inr p) (inl q) = absurd (not_at_end a (subst HasNoReturn (sym q ∙ p) in_b))
+one_end a b in_a in_b line (inr p) (inr q) = same_front a b (sym p ∙ q)

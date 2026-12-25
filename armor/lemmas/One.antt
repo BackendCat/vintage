@@ -1,0 +1,171 @@
+-- A line can be read in one way, and so a text stands for one list of bytes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.armor.specs use
+    AreBytes, AreSpaces, BEGIN, END, EndsAs, HasNoEnd, HasNoReturn, IsLine, IsRest, IsText, ends, last, next, padded
+from Rattle.armor.specs.Lemmas.Lines use goes_on
+from Rattle.header.specs.Lemmas.Reading use no_line
+from Rattle.armor.specs.Lemmas.Symbols use
+    begin_no_return, end_no_return, not_begun_by_dash, one_end, one_or_two, padded_no_return
+from Rattle.armor.types use AtEnd, Before, Behind, Inside, Place
+from Rattle.header.specs.Lemmas.Spelling use same_base64
+from Rattle.matrix_encoding.specs use HasNoSign, padding, to_base64
+from Rattle.matrix_encoding.specs.Lemmas.Padding use base64-no-sign
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Base64 with its padding
+
+abbrev AreSigns : List ℕ → Type 0
+AreSigns text = (i : ℕ) (sign : ℕ) → get_elem? text i ≡ some sign → sign ≡ 61
+
+same_plain : (a b end_a end_b : List ℕ) → HasNoSign a → HasNoSign b → AreSigns end_a → AreSigns end_b
+    → a ++ end_a ≡ b ++ end_b → a ≡ b
+same_plain [] [] end_a end_b _ _ _ _ _ = refl
+same_plain [] (y ∷ b) end_a end_b _ none signs _ same =
+    absurd (none 0 y refl (signs 0 y (ap (λ l. get_elem? l 0) same)))
+same_plain (x ∷ a) [] end_a end_b none _ _ signs same =
+    absurd (none 0 x refl (signs 0 x (ap (λ l. get_elem? l 0) (sym same))))
+same_plain (x ∷ a) (y ∷ b) end_a end_b none_a none_b signs_a signs_b same =
+    let first : x ≡ y = cc only (same) in
+    let ih = same_plain a b end_a end_b (λ i. none_a (suc i)) (λ i. none_b (suc i)) signs_a signs_b (cc only (same)) in
+    λ i. first i ∷ ih i
+
+are_signs : (text : List ℕ) → AreSigns (padding text)
+are_signs = one_or_two AreSigns
+    (λ i sign is. grind only (two i sign is))
+    (λ i sign is. grind only (one i sign is))
+    (λ i sign is. absurd (cc only (is)))
+  where
+    one : (i : ℕ) (sign : ℕ) → get_elem? [ 61 ] i ≡ some sign → sign ≡ 61
+    one zero sign is = cc only (is)
+    one (suc i) sign is = absurd (cc only (is))
+    two : (i : ℕ) (sign : ℕ) → get_elem? [ 61, 61 ] i ≡ some sign → sign ≡ 61
+    two zero sign is = cc only (is)
+    two (suc zero) sign is = cc only (is)
+    two (suc (suc i)) sign is = absurd (cc only (is))
+
+pub same_padded : (a b : List ℕ) → AreBytes a → AreBytes b → padded a ≡ padded b → a ≡ b
+same_padded a b in_a in_b same =
+    same_base64 a b in_a in_b
+      (same_plain (to_base64 a) (to_base64 b) (padding (to_base64 a)) (padding (to_base64 b)) (base64-no-sign a in_a)
+        (base64-no-sign b in_b) (are_signs (to_base64 a)) (are_signs (to_base64 b)) same)
+
+-- ---- What a line can be at each place
+
+abbrev pub IsBlank : (place_with : ℕ → Place) (space : ℕ) (line : List ℕ) (there : Place) (piece : List ℕ) → Type 0
+IsBlank place_with space line there piece =
+    AreSpaces line × (space + length line + 1 ≤ 1024) × (there ≡ place_with (space + length line + 1)) × (piece ≡ [])
+
+abbrev pub IsSign : (sign : List ℕ) (other : Place) (line : List ℕ) (there : Place) (piece : List ℕ) → Type 0
+IsSign sign other line there piece = EndsAs sign line × (there ≡ other) × (piece ≡ [])
+
+abbrev pub IsContent : (line : List ℕ) (there : Place) (piece : List ℕ) → Type 0
+IsContent line there piece =
+    AreBytes piece × (0 < length piece) × (length piece ≤ 48) × EndsAs (padded piece) line
+    × (there ≡ cond (eqb (length piece) 48) Inside AtEnd)
+
+pub before : (space : ℕ) (line : List ℕ) (there : Place) (piece : List ℕ) → IsLine (Before space) line there piece
+    → IsBlank Before space line there piece ⊎ IsSign BEGIN Inside line there piece
+before space line (Before more) piece is = inl (is.0, omega only (is.1, is.2), ap Before is.1, is.3)
+before space line Inside piece is = inr (is.0, refl, is.1)
+before space line AtEnd piece is = absurd is
+before space line (Behind _) piece is = absurd is
+
+pub inside : (line : List ℕ) (there : Place) (piece : List ℕ) → IsLine Inside line there piece
+    → IsContent line there piece ⊎ IsSign END (Behind 0) line there piece
+inside line (Before _) piece is = absurd is
+inside line Inside piece is =
+    let test : eqb (length piece) 48 ≡ true = grind only (is.1) in
+    inl (is.0, omega only (is.1), omega only (is.1), is.2, ap (λ full. cond full Inside AtEnd) (sym test))
+inside line AtEnd piece is =
+    let test : eqb (length piece) 48 ≡ false = grind only (is.2) in
+    inl (is.0, is.1, omega only (is.2), is.3, ap (λ full. cond full Inside AtEnd) (sym test))
+inside line (Behind more) piece is = inr (is.0, ap Behind is.1, is.2)
+
+pub ended : (line : List ℕ) (there : Place) (piece : List ℕ) → IsLine AtEnd line there piece → IsSign END (Behind 0) line there piece
+ended line (Before _) piece is = absurd is
+ended line Inside piece is = absurd is
+ended line AtEnd piece is = absurd is
+ended line (Behind more) piece is = (is.0, ap Behind is.1, is.2)
+
+pub behind : (space : ℕ) (line : List ℕ) (there : Place) (piece : List ℕ) → IsLine (Behind space) line there piece
+    → IsBlank Behind space line there piece
+behind space line (Before _) piece is = absurd is
+behind space line Inside piece is = absurd is
+behind space line AtEnd piece is = absurd is
+behind space line (Behind more) piece is = (is.0, omega only (is.1, is.2), ap Behind is.1, is.3)
+
+pub begin_not_blank : (line : List ℕ) → AreSpaces line → ¬ EndsAs BEGIN line
+begin_not_blank line spaces (inl is) = absurd (first (subst AreSpaces is spaces))
+  where
+    first : ¬ AreSpaces BEGIN
+    first spaces = grind only (spaces.0)
+begin_not_blank line spaces (inr is) = absurd (first (subst AreSpaces is spaces))
+  where
+    first : ¬ AreSpaces (BEGIN ++ [ 13 ])
+    first spaces = grind only (spaces.0)
+
+pub end_not_content : (piece line : List ℕ) → EndsAs (padded piece) line → ¬ EndsAs END line
+end_not_content piece line content end =
+    not_begun_by_dash piece _ (one_end (padded piece) END (padded_no_return piece) end_no_return line content end)
+
+abbrev pub IsSame : (there other : Place) (piece part : List ℕ) → Type 0
+IsSame there other piece part = (there ≡ other) × (piece ≡ part)
+
+pub one_line : (place : Place) (line : List ℕ) (there other : Place) (piece part : List ℕ)
+    → IsLine place line there piece → IsLine place line other part → IsSame there other piece part
+one_line (Before space) line there other piece part a b = go (before space line there piece a) (before space line other part b)
+  where
+    go : IsBlank Before space line there piece ⊎ IsSign BEGIN Inside line there piece
+        → IsBlank Before space line other part ⊎ IsSign BEGIN Inside line other part → IsSame there other piece part
+    go (inl p) (inl q) = (p.2 ∙ sym q.2, p.3 ∙ sym q.3)
+    go (inl p) (inr q) = absurd (begin_not_blank line p.0 q.0)
+    go (inr p) (inl q) = absurd (begin_not_blank line q.0 p.0)
+    go (inr p) (inr q) = (p.1 ∙ sym q.1, p.2 ∙ sym q.2)
+one_line Inside line there other piece part a b = go (inside line there piece a) (inside line other part b)
+  where
+    go : IsContent line there piece ⊎ IsSign END (Behind 0) line there piece
+        → IsContent line other part ⊎ IsSign END (Behind 0) line other part → IsSame there other piece part
+    go (inl p) (inl q) =
+        let same : piece ≡ part =
+          same_padded piece part p.0 q.0
+            (one_end (padded piece) (padded part) (padded_no_return piece) (padded_no_return part) line p.3 q.3) in
+        (p.4 ∙ ap (λ (bytes : List ℕ). cond (eqb (length bytes) 48) Inside AtEnd) same ∙ sym q.4, same)
+    go (inl p) (inr q) = absurd (end_not_content piece line p.3 q.0)
+    go (inr p) (inl q) = absurd (end_not_content part line q.3 p.0)
+    go (inr p) (inr q) = (p.1 ∙ sym q.1, p.2 ∙ sym q.2)
+one_line AtEnd line there other piece part a b =
+    let p = ended line there piece a in
+    let q = ended line other part b in
+    (p.1 ∙ sym q.1, p.2 ∙ sym q.2)
+one_line (Behind space) line there other piece part a b =
+    let p = behind space line there piece a in
+    let q = behind space line other part b in
+    (p.2 ∙ sym q.2, p.3 ∙ sym q.3)
+
+-- ---- Texts
+
+nothing_left : (place : Place) (line bytes : List ℕ) → IsRest place line bytes → HasNoEnd line → bytes ≡ []
+nothing_left _ _ _ (ends space) none = refl
+nothing_left _ _ _ (last place line space filled in_line is) none = refl
+nothing_left _ _ _ (next place there text bytes line behind piece rest is_text is_bytes in_line is follows) none =
+    absurd (no_line text line behind none is_text)
+
+one_rest : (place : Place) (text a b : List ℕ) → IsRest place text a → IsRest place text b → a ≡ b
+one_rest _ _ _ b (ends space) other = sym (nothing_left (Behind space) [] b other tt)
+one_rest _ _ _ b (last place line space filled in_line is) other = sym (nothing_left place line b other in_line)
+one_rest _ _ _ b (next place there text bytes line behind piece rest is_text is_bytes in_line is follows) other =
+    let on = goes_on place text b line behind other is_text in_line in
+    let same = one_line place line there on.0 piece on.1 is on.3 in
+    let left = one_rest there behind rest on.2 follows (subst (λ (p : Place). IsRest p behind on.2) (sym same.0) on.4) in
+    is_bytes ∙ (λ i. same.1 i ++ left i) ∙ sym on.5
+
+-- A text stands for one content.
+pub one_content : (text a b : List ℕ) → IsText text a → IsText text b → a ≡ b
+one_content = one_rest (Before 0)

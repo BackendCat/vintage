@@ -1,0 +1,108 @@
+-- An encrypted file as text: the strict PEM of RFC 7468 that C2SP `age.md` names, with the white space around it that age takes.
+-- A reader has to trust this file.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.armor.types use AtEnd, Before, Behind, Fault, Inside, Place, Reader, Writer
+pub from Rattle.header.specs use HasNoEnd
+from Rattle.matrix_encoding.specs use padding, to_base64
+pub from Rattle.matrix_encoding.specs use AreBytes
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Path use ◌≡◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- "-----BEGIN AGE ENCRYPTED FILE-----"
+abbrev pub BEGIN : List ℕ
+BEGIN = [ 45, 45, 45, 45, 45, 66, 69, 71, 73, 78, 32, 65, 71, 69, 32, 69, 78, 67, 82, 89, 80, 84, 69, 68, 32, 70, 73, 76, 69, 45, 45, 45, 45, 45 ]
+
+-- "-----END AGE ENCRYPTED FILE-----"
+abbrev pub END : List ℕ
+END = [ 45, 45, 45, 45, 45, 69, 78, 68, 32, 65, 71, 69, 32, 69, 78, 67, 82, 89, 80, 84, 69, 68, 32, 70, 73, 76, 69, 45, 45, 45, 45, 45 ]
+
+-- Base64 of RFC 4648 with its padding.
+abbrev pub padded : (bytes : List ℕ) → List ℕ
+padded bytes = to_base64 bytes ++ padding (to_base64 bytes)
+
+-- ---- Writing
+
+-- Lines of 48 bytes, and a last one that is shorter. It is left out if it would be empty.
+abbrev pub last_line : (bytes : List ℕ) → List ℕ
+last_line [] = []
+last_line (byte ∷ bytes) = padded (byte ∷ bytes) ++ [ 10 ]
+
+abbrev pub in_lines : (full : ℕ) (bytes : List ℕ) → List ℕ
+in_lines zero bytes = last_line bytes
+in_lines (suc full) bytes = to_base64 (take 48 bytes) ++ 10 ∷ in_lines full (drop 48 bytes)
+
+unfoldable pub behind_begin : (bytes : List ℕ) → List ℕ
+behind_begin bytes = in_lines (length bytes / 48) bytes ++ END ++ [ 10 ]
+
+abbrev pub text : (bytes : List ℕ) → List ℕ
+text bytes = BEGIN ++ [ 10 ] ++ behind_begin bytes
+
+-- What is still to be written if these bytes follow.
+abbrev pub to_write : Writer → (bytes : List ℕ) → List ℕ
+to_write it bytes = behind_begin (it.held ++ bytes)
+
+-- ---- Reading
+
+-- Space, tab, vertical tab, form feed and carriage return.
+abbrev pub IsSpace : (byte : ℕ) → Type 0
+IsSpace byte = (byte ≡ 32) ⊎ (9 ≤ byte) × (byte ≤ 13) × (byte ≢ 10)
+
+abbrev pub AreSpaces : List ℕ → Type 0
+AreSpaces [] = Unit {0}
+AreSpaces (byte ∷ rest) = IsSpace byte × AreSpaces rest
+
+abbrev pub HasNoReturn : List ℕ → Type 0
+HasNoReturn [] = Unit {0}
+HasNoReturn (byte ∷ rest) = (byte ≢ 13) × HasNoReturn rest
+
+-- A line may end with a carriage return.
+abbrev pub EndsAs : (content line : List ℕ) → Type 0
+EndsAs content line = (line ≡ content) ⊎ (line ≡ content ++ [ 13 ])
+
+-- What the line at one place stands for, and the place behind it: the text has white space, `BEGIN`, lines of 48 bytes, one that
+-- may be shorter, `END` and white space. In front and behind there are at most 1024 bytes of white space each.
+abbrev pub IsLine : (place : Place) (line : List ℕ) (there : Place) (piece : List ℕ) → Type 0
+IsLine (Before space) line (Before more) piece =
+    AreSpaces line × (more ≡ space + length line + 1) × (more ≤ 1024) × (piece ≡ [])
+IsLine (Before _) line Inside piece = EndsAs BEGIN line × (piece ≡ [])
+IsLine Inside line Inside piece = AreBytes piece × (length piece ≡ 48) × EndsAs (padded piece) line
+IsLine Inside line AtEnd piece = AreBytes piece × (0 < length piece) × (length piece < 48) × EndsAs (padded piece) line
+IsLine Inside line (Behind more) piece = EndsAs END line × (more ≡ 0) × (piece ≡ [])
+IsLine AtEnd line (Behind more) piece = EndsAs END line × (more ≡ 0) × (piece ≡ [])
+IsLine (Behind space) line (Behind more) piece =
+    AreSpaces line × (more ≡ space + length line + 1) × (more ≤ 1024) × (piece ≡ [])
+IsLine _ _ _ _ = ⊥
+
+-- `text` goes on from this place to its end, and stands for `bytes`. The last line may have no line feed.
+pub data IsRest : (place : Place) (text bytes : List ℕ) → Type 0 where
+  ends : (space : ℕ) → IsRest (Behind space) [] []
+  last : (place : Place) (line : List ℕ) (space : ℕ)
+      → line ≢ [] → HasNoEnd line → IsLine place line (Behind space) [] → IsRest place line []
+  next : (place there : Place) (text bytes line behind piece rest : List ℕ)
+      → text ≡ line ++ 10 ∷ behind → bytes ≡ piece ++ rest
+      → HasNoEnd line → IsLine place line there piece → IsRest there behind rest → IsRest place text bytes
+
+abbrev pub IsText : (text bytes : List ℕ) → Type 0
+IsText = IsRest (Before 0)
+
+-- `bytes` are still to come out if this follows and is the end.
+abbrev pub IsLeft : Reader → (text bytes : List ℕ) → Type 0
+IsLeft it text bytes = IsRest it.place (it.held ++ text) bytes
+
+-- Whatever follows: what came out is the beginning of the bytes that are still possible, and the rest of them is what is left
+-- then. After a refusal, no text that goes on like this stands for anything.
+abbrev pub Reads : (before : Reader) (text : List ℕ) → Result (Reader × List ℕ) Fault → Type 0
+Reads before text (Ok (after, given)) =
+    ((more bytes : List ℕ) → IsLeft before (text ++ more) bytes
+      → (rest : List ℕ) × (bytes ≡ given ++ rest) × IsLeft after more rest)
+    × ((more rest : List ℕ) → IsLeft after more rest → IsLeft before (text ++ more) (given ++ rest))
+Reads before text (Err _) = (more bytes : List ℕ) → IsLeft before (text ++ more) bytes → ⊥

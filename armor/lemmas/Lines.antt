@@ -1,0 +1,131 @@
+-- How a text goes on from one line to the next.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.armor.specs use
+    AreBytes, BEGIN, END, EndsAs, HasNoEnd, IsLine, IsRest, ends, last, next, padded
+from Rattle.armor.specs.Lemmas.Symbols use ends_as_length, padded_length
+from Rattle.armor.types use AtEnd, Before, Behind, Inside, Place
+from Rattle.header.specs.Lemmas.Reading use no_line, same_line
+from native.List use length, length-append
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+line_length : (place : Place) (line : List ℕ) (there : Place) (piece : List ℕ) → IsLine place line there piece → length line ≤ 1024
+line_length (Before space) line (Before more) piece is = omega only (is.1, is.2)
+line_length (Before _) line Inside piece is = omega (ends_as_length BEGIN line is.0)
+line_length (Before _) line AtEnd piece is = absurd is
+line_length (Before _) line (Behind _) piece is = absurd is
+line_length Inside line (Before _) piece is = absurd is
+line_length Inside line Inside piece is = omega only (is.1, ends_as_length (padded piece) line is.2, padded_length piece)
+line_length Inside line AtEnd piece is = omega only (is.2, ends_as_length (padded piece) line is.3, padded_length piece)
+line_length Inside line (Behind _) piece is = omega (ends_as_length END line is.0)
+line_length AtEnd line (Before _) piece is = absurd is
+line_length AtEnd line Inside piece is = absurd is
+line_length AtEnd line AtEnd piece is = absurd is
+line_length AtEnd line (Behind _) piece is = omega (ends_as_length END line is.0)
+line_length (Behind space) line (Before _) piece is = absurd is
+line_length (Behind space) line Inside piece is = absurd is
+line_length (Behind space) line AtEnd piece is = absurd is
+line_length (Behind space) line (Behind more) piece is = omega only (is.1, is.2)
+
+-- What follows a line, if the text has an end.
+abbrev pub GoesOn : (place : Place) (line behind bytes : List ℕ) → Type 0
+GoesOn place line behind bytes =
+    (there : Place) × (piece : List ℕ) × (rest : List ℕ)
+    × IsLine place line there piece × IsRest there behind rest × (bytes ≡ piece ++ rest)
+
+pub goes_on : (place : Place) (text bytes line behind : List ℕ)
+    → IsRest place text bytes → text ≡ line ++ 10 ∷ behind → HasNoEnd line → GoesOn place line behind bytes
+goes_on _ _ _ line behind (ends space) same none = absurd (not_empty line behind same)
+  where
+    not_empty : (line behind : List ℕ) → [] ≢ line ++ 10 ∷ behind
+    not_empty [] behind same = absurd (cc only (same))
+    not_empty (x ∷ line) behind same = absurd (cc only (same))
+goes_on _ _ _ line behind (last place text space some in_text is) same none = absurd (no_line text line behind in_text same)
+goes_on _ _ _ line behind (next place there text bytes own_line own_behind piece rest is_text is_bytes in_line is follows) same none =
+    let one = same_line own_line line own_behind behind in_line none (sym is_text ∙ same) in
+    (there, piece, rest, subst (λ (l : List ℕ). IsLine place l there piece) one.0 is,
+     subst (λ (l : List ℕ). IsRest there l rest) one.1 follows, is_bytes)
+
+front_of_line : (front more line behind : List ℕ) → HasNoEnd front → line ++ 10 ∷ behind ≡ front ++ more → length front ≤ length line
+front_of_line [] more line behind _ _ = omega
+front_of_line (x ∷ front) more [] behind none same = absurd (none.0 (cc only (same)))
+front_of_line (x ∷ front) more (y ∷ line) behind none same =
+    grind only (front_of_line front more line behind none.1 (cc only (same)))
+
+-- What is held is never longer than a line may be.
+pub not_longer : (place : Place) (text bytes front more : List ℕ)
+    → IsRest place text bytes → text ≡ front ++ more → HasNoEnd front → length front ≤ 1024
+not_longer _ _ _ front more (ends space) same none = omega only (ap length same, length-append front more)
+not_longer _ _ _ front more (last place line space some in_line is) same none =
+    omega only (line_length place line (Behind space) [] is, ap length same, length-append front more)
+not_longer _ _ _ front more (next place there text bytes line behind piece rest is_text is_bytes in_line is follows) same none =
+    omega only (line_length place line there piece is, front_of_line front more line behind none (sym is_text ∙ same))
+
+-- What stands behind the last line feed is the last line, or nothing.
+abbrev pub IsEnd : (place : Place) (line : List ℕ) → Type 0
+IsEnd place line = (space : ℕ) × ((line ≡ []) × (place ≡ Behind space) ⊎ (line ≢ []) × IsLine place line (Behind space) [])
+
+pub at_end : (place : Place) (line bytes : List ℕ) → IsRest place line bytes → HasNoEnd line → IsEnd place line
+at_end _ _ _ (ends space) none = (space, inl (refl, refl))
+at_end _ _ _ (last place line space some in_line is) none = (space, inr (some, is))
+at_end _ _ _ (next place there text bytes line behind piece rest is_text is_bytes in_line is follows) none =
+    absurd (no_line text line behind none is_text)
+
+pub is_whole : (place : Place) (line : List ℕ) → HasNoEnd line → IsEnd place line → IsRest place line []
+is_whole place line none (space, inl (empty, behind)) =
+    subst (λ (p : Place). IsRest p line []) (sym behind) (subst (λ (l : List ℕ). IsRest (Behind space) l []) (sym empty) (ends space))
+is_whole place line none (space, inr (some, is)) = last place line space some none is
+
+-- ---- Reading line by line
+
+-- `text` was read as far as `rest`, which gave `bytes` and led from `start` to `place`.
+abbrev pub IsReadSoFar : (start : Place) (text : List ℕ) (place : Place) (bytes rest : List ℕ) → Type 0
+IsReadSoFar start text place bytes rest =
+    ((more all : List ℕ) → IsRest start (text ++ more) all
+      → (left : List ℕ) × (all ≡ bytes ++ left) × IsRest place (rest ++ more) left)
+    × ((more left : List ℕ) → IsRest place (rest ++ more) left → IsRest start (text ++ more) (bytes ++ left))
+
+pub nothing_read : (place : Place) (text : List ℕ) → IsReadSoFar place text place [] text
+nothing_read place text = ((λ more all is. (all, refl, is)), (λ more left is. is))
+
+pub line_read : (start : Place) (text : List ℕ) (place there : Place) (bytes rest line behind piece : List ℕ)
+    → rest ≡ line ++ 10 ∷ behind → HasNoEnd line
+    → ((other : Place) (part : List ℕ) → IsLine place line other part → (other ≡ there) × (part ≡ piece))
+    → IsLine place line there piece
+    → IsReadSoFar start text place bytes rest
+    → IsReadSoFar start text there (bytes ++ piece) behind
+line_read start text place there bytes rest line behind piece split none only_one is so_far =
+    let longer : (more : List ℕ) → rest ++ more ≡ line ++ 10 ∷ (behind ++ more) =
+      λ more. ap (λ l. l ++ more) split ∙ append_assoc line (10 ∷ behind) more in
+    ((λ more all whole.
+        let was = so_far.0 more all whole in
+        let on = goes_on place (rest ++ more) was.0 line (behind ++ more) was.2 (longer more) none in
+        let one = only_one on.0 on.1 on.3 in
+        (on.2,
+         was.1 ∙ ap (λ l. bytes ++ l) (on.5 ∙ ap (λ l. l ++ on.2) one.1) ∙ sym (append_assoc bytes piece on.2),
+         subst (λ (p : Place). IsRest p (behind ++ more) on.2) one.0 on.4)),
+     (λ more left follows.
+        subst (λ (all : List ℕ). IsRest start (text ++ more) all) (sym (append_assoc bytes piece left))
+          (so_far.1 more (piece ++ left)
+            (next place there (rest ++ more) (piece ++ left) line (behind ++ more) piece left (longer more) refl none is follows))))
+
+pub no_such_line : (start : Place) (text : List ℕ) (place : Place) (bytes rest line behind : List ℕ)
+    → rest ≡ line ++ 10 ∷ behind → HasNoEnd line
+    → ((there : Place) (piece : List ℕ) → ¬ IsLine place line there piece)
+    → IsReadSoFar start text place bytes rest
+    → (more all : List ℕ) → ¬ IsRest start (text ++ more) all
+no_such_line start text place bytes rest line behind split none refused so_far more all whole =
+    let was = so_far.0 more all whole in
+    let on = goes_on place (rest ++ more) was.0 line (behind ++ more) was.2
+      (ap (λ l. l ++ more) split ∙ append_assoc line (10 ∷ behind) more) none in
+    refused on.0 on.1 on.3
+
+pub too_long : (start : Place) (text : List ℕ) (place : Place) (bytes rest : List ℕ)
+    → HasNoEnd rest → 1024 < length rest
+    → IsReadSoFar start text place bytes rest
+    → (more all : List ℕ) → ¬ IsRest start (text ++ more) all
+too_long start text place bytes rest none long so_far more all whole =
+    let was = so_far.0 more all whole in
+    absurd (omega only (long, not_longer place (rest ++ more) was.0 rest more was.2 refl none))

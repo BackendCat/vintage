@@ -1,6 +1,373 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Rattle.core.specs.Lemmas.Auto use with_elements
-from std.List use append-nil, append_assoc
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.armor.crate.needs use
+    impl-Reader-finish-returns-goal, impl-Reader-finish-returns-then-is_empty-goal, impl-Reader-push-loop-rest-preserved-goal,
+    impl-Reader-push-returns-else-read_line-goal, impl-Reader-push-returns-then-len-gt1024-goal, impl-Writer-finish-returns-goal,
+    impl-Writer-new-returns-goal, impl-Writer-push-loop-rest-preserved-goal, read_line-returns-goal, read_line-returns-in_err-more_space-2-goal,
+    read_line-returns-in_err-more_space-goal, read_line-returns-in_err-piece-goal, read_line-returns-then-eq-2-goal,
+    read_line-returns-then-eq-goal, read_line-returns-then-len-gt48-goal, without_return-returns-goal
+from Rattle.armor.specs use AreSpaces, BEGIN, END, EndsAs, HasNoEnd, HasNoReturn, IsLine, IsRest, behind_begin, last, last_line, padded
+from Rattle.armor.specs.Lemmas.Lines use IsReadSoFar, at_end, is_whole, line_read, no_such_line, too_long
+from Rattle.armor.specs.Lemmas.One use IsBlank, before, behind, ended, inside, one_line
+from Rattle.armor.specs.Lemmas.Symbols use begin_no_return, end_no_return, not_at_end, padded_no_return, same_front
+from Rattle.armor.specs.Lemmas.Writing use no_more_lines, one_more_line
+from Rattle.armor.types use AtEnd, Before, Behind, Inside, Place
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.matrix_encoding.specs use to_base64
+from RattleGenerated.Prelude use Err, Ok, Some
+from native.List use drop, drop_left, length, length-append, length-take_of_le, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌↔◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
+
+-- ---- Writing
+
+pub impl-Writer-new-returns {𝓁} : impl-Writer-new-returns-goal {𝓁}
+impl-Writer-new-returns known =
+    let line = equal_appends known.extend_from_slice.ensures.value ∙ ap (λ l. l ++ BEGIN) known.new-line.ensures.value in
+    (known.new.ensures.value, known.push.ensures.value ∙ ap (λ l. l ++ [ 10 ]) line)
+
+pub impl-Writer-push-loop-rest-preserved {𝓁} : impl-Writer-push-loop-rest-preserved-goal {𝓁}
+impl-Writer-push-loop-rest-preserved known more =
+    let rest = known.loop-rest.rest.now in
+    let line = known.in-Some.field-0.0.now in
+    let after = known.in-Some.field-0.1.now in
+    let text = known.loop-rest.text in
+    let long : 48 ≤ length rest = grind only (known.split_at_checked.ensures.value, known.in-Some.is) in
+    let front : line ≡ take 48 rest = grind only (known.split_at_checked.ensures.value, known.in-Some.is) in
+    let behind : after ≡ drop 48 rest = grind only (known.split_at_checked.ensures.value, known.in-Some.is) in
+    let split : rest ≡ line ++ after = sym (take-append-drop 48 rest) ∙ sym (λ i. front i ++ behind i) in
+    let full : length line ≡ 48 = ap length front ∙ length-take_of_le 48 rest long in
+    let pushed : known.borrow-push.new ≡ text ++ to_base64 line ++ [ 10 ] =
+      known.push.ensures.value
+      ∙ ap (λ l. l ++ [ 10 ])
+        (grind only (with_lists, known.extend_from_slice-in-Some.ensures.value)
+         ∙ ap (λ l. text ++ l) (known.as_bytes.ensures.same ∙ known.to_base64.ensures.value)) in
+    known.loop-rest.invariant more
+    ∙ ap (λ l. text ++ behind_begin l) (ap (λ l. l ++ more) split ∙ append_assoc line after more)
+    ∙ ap (λ l. text ++ l) (one_more_line line (after ++ more) full)
+    ∙ sym (append_assoc text (to_base64 line) (10 ∷ behind_begin (after ++ more)))
+    ∙ sym (append_assoc (text ++ to_base64 line) [ 10 ] (behind_begin (after ++ more)))
+    ∙ sym (ap (λ l. l ++ behind_begin (after ++ more)) pushed)
+
+pub impl-Writer-finish-returns {𝓁} : impl-Writer-finish-returns-goal {𝓁}
+impl-Writer-finish-returns known =
+    let held = known.args.self.held in
+    let line : known.if-not-is_empty.text ≡ last_line held =
+      elim known.if-not-is_empty.branch [
+        | inl way ↦
+            let some : length held ≢ 0 = grind only (known.is_empty.ensures.value, way.if-not-is_empty.is) in
+            let wrote : way.borrow-extend_from_slice.new ≡ padded held =
+              equal_appends way.extend_from_slice.ensures.value ∙ ap (λ l. l ++ way.deref-then-not-is_empty.result.now) known.new-text.ensures.value
+              ∙ way.deref-then-not-is_empty.ensures.value ∙ way.padded.ensures.value ∙ ap padded way.deref.ensures.value in
+            way.text-is ∙ way.push.ensures.value ∙ ap (λ l. l ++ [ 10 ]) wrote ∙ filled held some
+        | inr way ↦
+            way.text-is ∙ known.new-text.ensures.value
+            ∙ sym (empty held (grind only (known.is_empty.ensures.value, way.if-not-is_empty.is))) ] in
+    known.push-2.ensures.value
+    ∙ ap (λ l. l ++ [ 10 ])
+      (equal_appends known.extend_from_slice-2.ensures.value ∙ ap (λ l. l ++ END) line)
+    ∙ sym (no_more_lines held known.ranges.self-invariant.short)
+    ∙ ap behind_begin (sym (append-nil held))
+  where
+    filled : (held : List ℕ) → length held ≢ 0 → padded held ++ [ 10 ] ≡ last_line held
+    filled [] has_one = absurd (has_one refl)
+    filled (x ∷ held) _ = refl
+    empty : (held : List ℕ) → length held ≡ 0 → last_line held ≡ []
+    empty [] _ = refl
+    empty (x ∷ held) no_length = absurd (grind only (no_length))
+
+-- ---- Reading
+
+abbrev HasLine : (text line behind : List ℕ) → Type 0
+HasLine text line behind = HasNoEnd line × (text ≡ line ++ 10 ∷ behind)
+
+pub impl-Reader-push-returns-else-read_line {𝓁} : impl-Reader-push-returns-else-read_line-goal {𝓁}
+impl-Reader-push-returns-else-read_line known more all whole =
+    let it = known.args.self in
+    let text : known.borrow-extend_from_slice.new ≡ it.held ++ known.args.text.now =
+      equal_appends known.extend_from_slice.ensures.value in
+    let line = known.in-Some.field-0.0.now in
+    let behind = known.in-Some.field-0.1.now in
+    let split : HasLine known.loop-rest.rest.now line behind = grind only (known.first_line.ensures.value, known.in-Some.is) in
+    no_such_line it.place known.borrow-extend_from_slice.new known.loop-rest.place known.loop-rest.bytes known.loop-rest.rest.now line
+      behind split.1 split.0
+      (λ there piece is. absurd (cc only ((known.read_line-there.ensures.value there piece).1 is, known.in-None-read_line.is)))
+      known.loop-rest.invariant more all
+      (subst (λ (l : List ℕ). IsRest it.place l all) (sym (append_assoc it.held known.args.text.now more) ∙ ap (λ l. l ++ more) (sym text)) whole)
+
+pub impl-Reader-push-loop-rest-preserved {𝓁} : impl-Reader-push-loop-rest-preserved-goal {𝓁}
+impl-Reader-push-loop-rest-preserved known =
+    let place = known.loop-rest.place in
+    let line = known.in-Some.field-0.0.now in
+    let behind = known.in-Some.field-0.1.now in
+    let there = known.in-Some-read_line.field-0.0 in
+    let piece = known.in-Some-read_line.field-0.1 in
+    let split : HasLine known.loop-rest.rest.now line behind = grind only (known.first_line.ensures.value, known.in-Some.is) in
+    let is = (known.read_line-there.ensures.value there piece).0 known.in-Some-read_line.is in
+    let bytes : known.borrow-extend_from_slice-in-Some.new ≡ known.loop-rest.bytes ++ piece =
+      equal_appends known.extend_from_slice-in-Some.ensures.value
+      ∙ ap (λ l. known.loop-rest.bytes ++ l) (grind only (known.deref.ensures.value)) in
+    subst (λ (l : List ℕ). IsReadSoFar known.args.self.place known.borrow-extend_from_slice.new there l behind) (sym bytes)
+      (line_read known.args.self.place known.borrow-extend_from_slice.new place there known.loop-rest.bytes known.loop-rest.rest.now line
+        behind piece split.1 split.0 (λ other part also. one_line place line other there part piece also is) is known.loop-rest.invariant)
+
+pub impl-Reader-push-returns-then-len-gt1024 {𝓁} : impl-Reader-push-returns-then-len-gt1024-goal {𝓁}
+impl-Reader-push-returns-then-len-gt1024 known more all whole =
+    let it = known.args.self in
+    let text = equal_appends known.extend_from_slice.ensures.value in
+    let none : HasNoEnd known.loop-rest.rest.now = grind only (known.first_line.ensures.value, known.in-None.is) in
+    too_long it.place known.borrow-extend_from_slice.new known.loop-rest.place known.loop-rest.bytes known.loop-rest.rest.now none
+      (grind only (known.len.ensures.value, known.if-len-gt1024.is)) known.loop-rest.invariant more all
+      (subst (λ (l : List ℕ). IsRest it.place l all) (sym (append_assoc it.held known.args.text.now more) ∙ ap (λ l. l ++ more) (sym text)) whole)
+
+pub impl-Reader-finish-returns-then-is_empty {𝓁} : impl-Reader-finish-returns-then-is_empty-goal {𝓁}
+impl-Reader-finish-returns-then-is_empty known =
+    let it = known.args.self in
+    let empty : it.held ++ [] ≡ [] = grind only (known.is_empty.ensures.value, known.if-is_empty.is, append-nil it.held) in
+    elim known.matches!match-place.branch [
+      | inl way ↦
+          (λ _. subst (λ (l : List ℕ). IsRest it.place l []) (sym empty)
+             (is_whole it.place [] tt (way.matches!in-Behind.field-0, inl (refl, way.matches!in-Behind.is))),
+           λ _. elim known.if-matches.branch [
+             | inl yes_way ↦ yes_way.value-is
+             | inr no_way ↦ absurd (cc only (way.value-is, no_way.if-matches.is)) ])
+      | inr way ↦
+          (λ good. elim known.if-matches.branch [
+             | inl yes_way ↦ absurd (cc only (way.value-is, yes_way.if-matches.is))
+             | inr no_way ↦ absurd (cc only (good, no_way.value-is)) ],
+           λ whole.
+             let end = at_end it.place [] [] (subst (λ (l : List ℕ). IsRest it.place l []) empty whole) tt in
+             elim end.1 [
+               | inl is ↦ absurd (grind only (way.matches!in_default.is, is.1))
+               | inr is ↦ absurd (is.0 refl) ]) ]
+
+-- ---- One line
+
+abbrev Tells : (place : Place) (line : List ℕ) (result : Option (Place × List ℕ)) → Type 0
+Tells place line result =
+    (there : Place) (piece : List ℕ) → (result ≡ some (there, piece)) ↔ IsLine place line there piece
+
+found : (place : Place) (line : List ℕ) (there : Place) (piece : List ℕ) → IsLine place line there piece → Tells place line (some (there, piece))
+found place line there piece is other part =
+    ((λ same. subst (λ (it : Place × List ℕ). IsLine place line it.0 it.1) (cc only (same)) is),
+     (λ also. let same = one_line place line there other piece part is also in λ i. some (same.0 i, same.1 i)))
+
+nothing : (place : Place) (line : List ℕ) → ((there : Place) (piece : List ℕ) → ¬ IsLine place line there piece) → Tells place line none
+nothing place line refused other part = ((λ same. absurd (cc only (same))), (λ is. absurd (refused other part is)))
+
+-- The same for a place that has a name.
+at : (place named : Place) (line : List ℕ) (result : Option (Place × List ℕ)) → place ≡ named → Tells named line result → Tells place line result
+at place named line result is = subst (λ (p : Place). Tells p line result) (sym is)
+
+last_of : (content line : List ℕ) (byte : ℕ) → line ≡ content ++ [ 13 ] → drop (length line - 1) line ≡ [ byte ] → byte ≡ 13
+last_of content line byte is starts =
+    let at : length line - 1 ≡ length content = omega only (ap length is, length-append content [ 13 ]) in
+    let end : [ byte ] ≡ [ 13 ] =
+      sym starts ∙ ap (λ n. drop n line) at ∙ ap (λ l. drop (length content) l) is ∙ drop_left content [ 13 ] in
+    cc only (end)
+
+pub without_return-returns {𝓁} : without_return-returns-goal {𝓁}
+without_return-returns known content clean =
+    let line = known.args.line.now in
+    elim known.after-if-len-ge1.branch [
+      | inl way ↦
+          let front = way.middle-front.result.now in
+          let split : line ≡ front ++ [ 13 ] =
+            way.middle-front.ensures.rest
+            ∙ ap (λ l. front ++ l) (way.element-line.starts ∙ ap (λ b. [ b ]) way.if-line-eq13.is) in
+          (λ ends_so. ap (λ slice. slice.now) way.value-is ∙ (elim ends_so [
+             | inl is ↦ absurd (not_at_end front (subst HasNoReturn (sym is ∙ split) clean))
+             | inr is ↦ same_front front content (sym split ∙ is) ]),
+           λ is. inr (split ∙ ap (λ l. l ++ [ 13 ]) (sym (ap (λ slice. slice.now) way.value-is) ∙ is)))
+      | inr way ↦
+          (λ ends_so. ap (λ slice. slice.now) way.value-is ∙ (elim ends_so [
+             | inl is ↦ is
+             | inr is ↦ absurd (elim way.not-then-len-ge1.branch [
+                 | inl short ↦ grind only (short.if-len-ge1.is, ap length is, length-append content [ 13 ])
+                 | inr other ↦ other.if-line-eq13.is (last_of content line other.element-line.value is other.element-line.starts) ]) ]),
+           λ is. inl (sym (ap (λ slice. slice.now) way.value-is) ∙ is)) ]
+
+-- A long constant is kept out of a tactic's sight.
+same_slice : (found slice constant : List ℕ) → found ≡ slice → slice ≡ constant → found ≡ constant
+same_slice _ _ _ same is = same ∙ is
+
+no_blank : (place_with : ℕ → Place) (space : ℕ) (line : List ℕ) (there : Place) (piece : List ℕ) (more : Option ℕ)
+    → ((n : ℕ) → (more ≡ some n) ↔ (AreSpaces line × (n ≡ space + length line + 1) × (n ≤ 1024)))
+    → more ≡ none → ¬ IsBlank place_with space line there piece
+no_blank place_with space line there piece more spaces no_more is =
+    absurd (cc only ((spaces (space + length line + 1)).1 (is.0, refl, is.1), no_more))
+
+pub read_line-returns-then-eq {𝓁} : read_line-returns-then-eq-goal {𝓁}
+read_line-returns-then-eq known =
+    let line = known.args.line.now in
+    let same : known.without_return-content.result.now ≡ BEGIN =
+      same_slice known.without_return-content.result.now known.as_slice.result.now BEGIN (grind only (with_lists, known.if-eq.is, known.eq.ensures.value))
+        known.as_slice.ensures.value in
+    at known.args.place (Before known.in-Before.field-0) line _ known.in-Before.is
+      (found (Before known.in-Before.field-0) line Inside known.new.result
+        ((known.without_return-content.ensures.value BEGIN begin_no_return).1 same, known.new.ensures.value))
+
+pub read_line-returns-in_err-more_space {𝓁} : read_line-returns-in_err-more_space-goal {𝓁}
+read_line-returns-in_err-more_space known =
+    let line = known.args.line.now in
+    let space = known.in-Before.field-0 in
+    at known.args.place (Before space) line none known.in-Before.is
+      (nothing (Before space) line (λ there piece is.
+        elim (before space line there piece is) [
+          | inl blank ↦ no_blank Before space line there piece known.more_space.result known.more_space.ensures.value
+              known.in_err-more_space.is blank
+          | inr sign ↦
+              let same = (known.without_return-content.ensures.value BEGIN begin_no_return).0 sign.0 in
+              absurd (grind only (same, known.if-eq.is, known.eq.ensures.value, known.as_slice.ensures.value)) ]))
+
+pub read_line-returns-then-eq-2 {𝓁} : read_line-returns-then-eq-2-goal {𝓁}
+read_line-returns-then-eq-2 known =
+    let line = known.args.line.now in
+    let same : known.without_return-content.result.now ≡ END =
+      same_slice known.without_return-content.result.now known.as_slice-in-Inside.result.now END
+        (grind only (with_lists, known.if-eq-in-Inside.is, known.eq-in-Inside.ensures.value)) known.as_slice-in-Inside.ensures.value in
+    at known.args.place Inside line _ known.in-Inside.is
+      (found Inside line (Behind 0) known.new-then-eq.result
+        ((known.without_return-content.ensures.value END end_no_return).1 same, refl, known.new-then-eq.ensures.value))
+
+pub read_line-returns-in_err-piece {𝓁} : read_line-returns-in_err-piece-goal {𝓁}
+read_line-returns-in_err-piece known =
+    let line = known.args.line.now in
+    at known.args.place Inside line none known.in-Inside.is
+      (nothing Inside line (λ there piece is.
+        elim (inside line there piece is) [
+          | inl content ↦
+              let same = (known.without_return-content.ensures.value (padded piece) (padded_no_return piece)).0 content.3 in
+              absurd (cc only ((known.from_padded-piece.ensures.value piece).1 (content.0, same), known.in_err-piece.is))
+          | inr sign ↦
+              let same = (known.without_return-content.ensures.value END end_no_return).0 sign.0 in
+              absurd (grind only (same, known.if-eq-in-Inside.is, known.eq-in-Inside.ensures.value, known.as_slice-in-Inside.ensures.value)) ]))
+
+pub read_line-returns-then-len-gt48 {𝓁} : read_line-returns-then-len-gt48-goal {𝓁}
+read_line-returns-then-len-gt48 known =
+    let line = known.args.line.now in
+    let read = known.in_ok-piece.field-0 in
+    let size : (length read ≡ 0) ⊎ (48 < length read) =
+      elim known.after-if-is_empty-in-Inside.branch [
+        | inl way ↦ inl (grind only (way.if-is_empty.is, known.is_empty.ensures.value))
+        | inr way ↦ inr (grind only (way.if-len-gt48.is, way.len.ensures.value)) ] in
+    at known.args.place Inside line none known.in-Inside.is
+      (nothing Inside line (λ there piece is.
+        elim (inside line there piece is) [
+          | inl content ↦
+              let same = (known.without_return-content.ensures.value (padded piece) (padded_no_return piece)).0 content.3 in
+              let one : piece ≡ read = cc only ((known.from_padded-piece.ensures.value piece).1 (content.0, same), known.in_ok-piece.is) in
+              absurd (grind only (size, ap length one, content.1, content.2))
+          | inr sign ↦
+              let same = (known.without_return-content.ensures.value END end_no_return).0 sign.0 in
+              absurd (grind only (same, known.if-eq-in-Inside.is, known.eq-in-Inside.ensures.value, known.as_slice-in-Inside.ensures.value)) ]))
+
+pub read_line-returns-in_err-more_space-2 {𝓁} : read_line-returns-in_err-more_space-2-goal {𝓁}
+read_line-returns-in_err-more_space-2 known =
+    let line = known.args.line.now in
+    let space = known.in-Behind.field-0 in
+    at known.args.place (Behind space) line none known.in-Behind.is
+      (nothing (Behind space) line (λ there piece is.
+        no_blank Behind space line there piece known.more_space-in-Behind.result known.more_space-in-Behind.ensures.value
+          known.in_err-more_space-2.is (behind space line there piece is)))
+
+pub read_line-returns {𝓁} : read_line-returns-goal {𝓁}
+read_line-returns known =
+    let line = known.args.line.now in
+    let place = known.args.place in
+    elim known.match-place.branch [
+      | inl way ↦
+          let space = way.in-Before.field-0 in
+          let more = (way.more_space.ensures.value way.in_ok-more_space.field-0).0 way.in_ok-more_space.is in
+          subst (Tells place line) (sym way.value-is)
+            (at place (Before space) line _ way.in-Before.is
+              (found (Before space) line (Before way.in_ok-more_space.field-0) way.new-in-Before.result
+                (more.0, more.1, more.2, way.new-in-Before.ensures.value)))
+      | inr (inl way) ↦
+          let piece = way.in_ok-piece.field-0 in
+          let read = (way.from_padded-piece.ensures.value piece).0 way.in_ok-piece.is in
+          let ends_so = (known.without_return-content.ensures.value (padded piece) (padded_no_return piece)).1 read.1 in
+          let some_bytes : 0 < length piece = grind only (way.if-is_empty.is, way.is_empty.ensures.value) in
+          subst (Tells place line) (sym way.value-is)
+            (at place Inside line _ way.in-Inside.is
+              (found Inside line way.if-len-eq48.value piece
+                (elim way.if-len-eq48.branch [
+                  | inl full ↦
+                      subst (λ (there : Place). IsLine Inside line there piece) (sym full.value-is)
+                        (read.0, grind only (full.if-len-eq48.is, way.len-in-Inside.ensures.value), ends_so)
+                  | inr short ↦
+                      subst (λ (there : Place). IsLine Inside line there piece) (sym short.value-is)
+                        (read.0, some_bytes,
+                         grind only (short.if-len-eq48.is, way.len-in-Inside.ensures.value, way.if-len-gt48.is, way.len.ensures.value),
+                         ends_so) ])))
+      | inr (inr (inl way)) ↦
+          let is_end = known.without_return-content.ensures.value END end_no_return in
+          subst (Tells place line) (sym way.value-is)
+            (at place AtEnd line _ way.in-AtEnd.is
+              (elim way.if-eq-in-AtEnd.branch [
+                | inl same ↦
+                    subst (Tells AtEnd line) (sym same.value-is)
+                      (found AtEnd line (Behind 0) same.new-then-eq-2.result
+                        (is_end.1 (same_slice known.without_return-content.result.now way.as_slice-in-AtEnd.result.now END
+                           (grind only (with_lists, same.if-eq-in-AtEnd.is, way.eq-in-AtEnd.ensures.value)) way.as_slice-in-AtEnd.ensures.value),
+                         refl, same.new-then-eq-2.ensures.value))
+                | inr other ↦
+                    subst (Tells AtEnd line) (sym other.value-is)
+                      (nothing AtEnd line (λ there piece is.
+                        let same = is_end.0 (ended line there piece is).0 in
+                        absurd (grind only (same, other.if-eq-in-AtEnd.is, way.eq-in-AtEnd.ensures.value,
+                          way.as_slice-in-AtEnd.ensures.value)))) ]))
+      | inr (inr (inr way)) ↦
+          let space = way.in-Behind.field-0 in
+          let more = (way.more_space-in-Behind.ensures.value way.in_ok-more_space-2.field-0).0 way.in_ok-more_space-2.is in
+          subst (Tells place line) (sym way.value-is)
+            (at place (Behind space) line _ way.in-Behind.is
+              (found (Behind space) line (Behind way.in_ok-more_space-2.field-0) way.new-in-Behind.result
+                (more.0, more.1, more.2, way.new-in-Behind.ensures.value))) ]
+
+pub impl-Reader-finish-returns {𝓁} : impl-Reader-finish-returns-goal {𝓁}
+impl-Reader-finish-returns known =
+    let it = known.args.self in
+    let none = known.ranges.self-invariant.no_end in
+    let some_line : it.held ≢ [] = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+    let given : known.deref.result.now ≡ it.held = grind only (known.deref.ensures.value) in
+    let read : Tells it.place it.held known.read_line.result =
+      subst (λ (l : List ℕ). Tells it.place l known.read_line.result) given known.read_line.ensures.value in
+    let whole : IsRest it.place (it.held ++ []) [] ↔ ((space : ℕ) × IsLine it.place it.held (Behind space) []) =
+      ((λ rest. elim (at_end it.place it.held [] (subst (λ (l : List ℕ). IsRest it.place l []) (append-nil it.held) rest) none).1 [
+          | inl is ↦ absurd (some_line is.0)
+          | inr is ↦ ((at_end it.place it.held [] (subst (λ (l : List ℕ). IsRest it.place l []) (append-nil it.held) rest) none).0, is.1) ]),
+       (λ is. subst (λ (l : List ℕ). IsRest it.place l []) (sym (append-nil it.held)) (last it.place it.held is.0 some_line none is.1))) in
+    elim known.match-read_line.branch [
+      | inl way ↦ elim way.match-read_line-in-Some.branch [
+          | inl good ↦
+              let there = way.in-Some.field-0 in
+              let line = (read there.0 there.1).0 way.in-Some.is in
+              ((λ _. whole.1 (good.in-Behind.field-0,
+                  no_piece it.place it.held good.in-Behind.field-0 there.1
+                    (subst (λ (p : Place). IsLine it.place it.held p there.1) good.in-Behind.is line))),
+               (λ _. way.value-is ∙ good.value-is))
+          | inr bad ↦
+              ((λ is. absurd (cc only (is, way.value-is, bad.value-is))),
+               (λ rest.
+                 let is = whole.0 rest in
+                 let same : way.in-Some.field-0 ≡ (Behind is.0, []) = cc only ((read (Behind is.0) []).1 is.1, way.in-Some.is) in
+                 absurd (grind only (bad.in_default.is, ap (λ it. it.0) same)))) ]
+      | inr way ↦
+          ((λ is. absurd (cc only (is, way.value-is))),
+           (λ rest.
+             let is = whole.0 rest in
+             absurd (cc only ((read (Behind is.0) []).1 is.1, way.in-None.is)))) ]
+  where
+    no_piece : (place : Place) (line : List ℕ) (space : ℕ) (piece : List ℕ) → IsLine place line (Behind space) piece
+        → IsLine place line (Behind space) []
+    no_piece (Before _) line space piece is = absurd is
+    no_piece Inside line space piece is = (is.0, is.1, refl)
+    no_piece AtEnd line space piece is = (is.0, is.1, refl)
+    no_piece (Behind _) line space piece is = (is.0, is.1, is.2, refl)
