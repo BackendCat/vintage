@@ -1,0 +1,73 @@
+-- Bech32 as BIP 173 states it, without its limit of 90 letters: a key and how it is written.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from RattleGenerated.Prelude use bit_xor
+from native.Bool use eqb, leb
+from native.List use get_elem?, get_or, length
+from std.Bool use cond, ◌&&◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+abbrev pub AreBytes : List ℕ → Type 0
+AreBytes bytes = (i : ℕ) (byte : ℕ) → get_elem? bytes i ≡ some byte → byte < 256
+
+abbrev pub AreFives : List ℕ → Type 0
+AreFives fives = (i : ℕ) (five : ℕ) → get_elem? fives i ≡ some five → five < 32
+
+-- "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+abbrev pub SYMBOLS : List ℕ
+SYMBOLS =
+    [ 113, 112, 122, 114, 121, 57, 120, 56, 103, 102, 50, 116, 118, 100, 119, 48, 115, 51, 106, 110, 53, 52, 107, 104, 99, 101, 54, 109, 117,
+    97, 55, 108 ]
+
+abbrev pub symbol : ℕ → ℕ
+symbol five = get_or SYMBOLS five 0
+
+-- The bits of all bytes, the highest first, in groups of five. The last group is filled up with zeros.
+unfoldable pub to_fives : (bytes : List ℕ) → List ℕ
+to_fives [] = []
+to_fives (a ∷ []) = [ a / 8, a % 8 * 4 ]
+to_fives (a ∷ b ∷ []) = [ a / 8, a % 8 * 4 + b / 64, b / 2 % 32, b % 2 * 16 ]
+to_fives (a ∷ b ∷ c ∷ []) = [ a / 8, a % 8 * 4 + b / 64, b / 2 % 32, b % 2 * 16 + c / 16, c % 16 * 2 ]
+to_fives (a ∷ b ∷ c ∷ d ∷ []) =
+    [ a / 8, a % 8 * 4 + b / 64, b / 2 % 32, b % 2 * 16 + c / 16, c % 16 * 2 + d / 128, d / 4 % 32, d % 4 * 8 ]
+to_fives (a ∷ b ∷ c ∷ d ∷ e ∷ rest) =
+    [ a / 8, a % 8 * 4 + b / 64, b / 2 % 32, b % 2 * 16 + c / 16, c % 16 * 2 + d / 128, d / 4 % 32, d % 4 * 8 + e / 32, e % 32 ]
+    ++ to_fives rest
+
+-- `generator`, if this bit of `top` is set.
+abbrev pub if_set : (top bit generator : ℕ) → ℕ
+if_set top bit generator = cond (eqb (top / bit % 2) 1) generator 0
+
+unfoldable pub mixed : (state five : ℕ) → ℕ
+mixed state five =
+    let top = state / 2 ^ 25 in
+    bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (state % 2 ^ 25 * 32) five)
+      (if_set top 1 996825010)) (if_set top 2 642813549)) (if_set top 4 513874426)) (if_set top 8 1027748829)) (if_set top 16 705979059)
+
+abbrev pub mixed_all : (state : ℕ) (fives : List ℕ) → ℕ
+mixed_all state [] = state
+mixed_all state (five ∷ fives) = mixed_all (mixed state five) fives
+
+abbrev pub checksum : (prefix fives : List ℕ) → List ℕ
+checksum prefix fives =
+    let all = map (λ letter. letter / 32) prefix ++ 0 ∷ map (λ letter. letter % 32) prefix ++ fives ++ [ 0, 0, 0, 0, 0, 0 ] in
+    let state = bit_xor (mixed_all 1 all) 1 in
+    [ state / 2 ^ 25 % 32, state / 2 ^ 20 % 32, state / 2 ^ 15 % 32, state / 2 ^ 10 % 32, state / 2 ^ 5 % 32, state % 32 ]
+
+abbrev pub text : (prefix key : List ℕ) → List ℕ
+text prefix key = prefix ++ 49 ∷ map symbol (to_fives key) ++ map symbol (checksum prefix (to_fives key))
+
+abbrev pub capital : ℕ → ℕ
+capital letter = cond (leb 97 letter && leb letter 122) (letter - 32) letter
+
+abbrev pub capitals : List ℕ → List ℕ
+capitals = map capital
+
+abbrev pub IsText : (prefix key text : List ℕ) → Type 0
+IsText prefix key given = (given ≡ text prefix key) ⊎ (given ≡ capitals (text prefix key))

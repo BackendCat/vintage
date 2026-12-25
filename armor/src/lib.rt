@@ -1,0 +1,181 @@
+//! A file as text that survives mail and a clipboard: PEM, RFC 7468, as strict as age reads it.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use header::from_base64;
+use matrix_encoding::to_base64;
+
+const BEGIN: [u8; 34] = *b"-----BEGIN AGE ENCRYPTED FILE-----";
+const END: [u8; 32] = *b"-----END AGE ENCRYPTED FILE-----";
+/// Bytes in a line, which has 64 symbols.
+const LINE: usize = 48;
+/// There may be no more white space than this in front of the text, and as much behind it.
+const MOST_SPACE: usize = 1024;
+
+/// Writes the text part by part.
+#[derive(Drop)]
+pub struct Writer {
+    held: Vec<u8>,
+}
+
+impl Writer {
+    /// The first line comes with it.
+    pub fn new() -> (Writer, Vec<u8>) {
+        let mut line = BEGIN.to_vec();
+        line.push(b'\n');
+        (Writer { held: Vec::new() }, line)
+    }
+
+    /// All lines that are full.
+    pub fn push(self, bytes: &[u8]) -> (Writer, Vec<u8>) {
+        let Writer { mut held } = self;
+        held.extend_from_slice(bytes);
+        let mut text = Vec::with_capacity(held.len() / LINE * 65);
+        let mut rest = held.as_slice();
+        while let Some((line, after)) = rest.split_at_checked(LINE) {
+            text.extend_from_slice(to_base64(line).as_bytes());
+            text.push(b'\n');
+            rest = after;
+        }
+        (Writer { held: rest.to_vec() }, text)
+    }
+
+    pub fn finish(self) -> Vec<u8> {
+        let mut text = Vec::with_capacity(100);
+        if !self.held.is_empty() {
+            text.extend_from_slice(&padded(&self.held));
+            text.push(b'\n');
+        }
+        text.extend_from_slice(&END);
+        text.push(b'\n');
+        text
+    }
+}
+
+/// Why a text was refused.
+#[derive(Clone, Copy)]
+pub enum Fault {
+    /// It ends before its last line.
+    Cut,
+    /// Something in it is not as it is written.
+    Broken,
+}
+
+/// Reads the text part by part.
+#[derive(Drop)]
+pub struct Reader {
+    place: Place,
+    /// The beginning of a line.
+    held: Vec<u8>,
+}
+
+#[derive(Clone, Copy)]
+enum Place {
+    /// So much white space was read.
+    Before(usize),
+    Inside,
+    /// A line was not full, so only the end can follow.
+    AtEnd,
+    Behind(usize),
+}
+
+impl Reader {
+    pub fn new() -> Reader {
+        Reader { place: Place::Before(0), held: Vec::new() }
+    }
+
+    /// The bytes of all lines that are whole.
+    pub fn push(self, text: &[u8]) -> Result<(Reader, Vec<u8>), Fault> {
+        let Reader { mut place, mut held } = self;
+        held.extend_from_slice(text);
+        let mut bytes = Vec::with_capacity(held.len() / 65 * LINE);
+        let mut rest = held.as_slice();
+        while let Some((line, after)) = first_line(rest) {
+            place = next(place, line, &mut bytes)?;
+            rest = after;
+        }
+        // No line is longer, so what is held can't grow.
+        if rest.len() > MOST_SPACE {
+            return Err(Fault::Broken);
+        }
+        Ok((Reader { place, held: rest.to_vec() }, bytes))
+    }
+
+    /// The last line may have no line feed.
+    pub fn finish(self) -> Result<(), Fault> {
+        let place = if self.held.is_empty() { self.place } else { next(self.place, &self.held, &mut Vec::new())? };
+        match place {
+            Place::Behind(_) => Ok(()),
+            _ => Err(Fault::Cut),
+        }
+    }
+}
+
+/// Where the line behind this one is.
+fn next(place: Place, line: &[u8], bytes: &mut Vec<u8>) -> Result<Place, Fault> {
+    let content = without_return(line);
+    match place {
+        Place::Before(_) if content == &BEGIN => Ok(Place::Inside),
+        Place::Before(space) => Ok(Place::Before(more_space(space, line)?)),
+        Place::Behind(space) => Ok(Place::Behind(more_space(space, line)?)),
+        Place::Inside | Place::AtEnd if content == &END => Ok(Place::Behind(0)),
+        Place::Inside => {
+            let read = from_padded(content).ok_or(Fault::Broken)?;
+            if read.is_empty() || read.len() > LINE {
+                return Err(Fault::Broken);
+            }
+            bytes.extend_from_slice(&read);
+            Ok(if read.len() == LINE { Place::Inside } else { Place::AtEnd })
+        }
+        Place::AtEnd => Err(Fault::Broken),
+    }
+}
+
+/// With one more line, if there is nothing in it.
+fn more_space(space: usize, line: &[u8]) -> Result<usize, Fault> {
+    let more = space.saturating_add(line.len()).saturating_add(1);
+    for &byte in line {
+        if !matches!(byte, b' ' | b'\t' | b'\r' | 11 | 12) {
+            return Err(Fault::Broken);
+        }
+    }
+    if more > MOST_SPACE { Err(Fault::Broken) } else { Ok(more) }
+}
+
+fn without_return(line: &[u8]) -> &[u8] {
+    match line {
+        [front @ .., b'\r'] => front,
+        _ => line,
+    }
+}
+
+fn padded(bytes: &[u8]) -> Vec<u8> {
+    let mut text = to_base64(bytes).as_bytes().to_vec();
+    match text.len() % 4 {
+        2 => text.extend_from_slice(b"=="),
+        3 => text.push(b'='),
+        _ => {}
+    }
+    text
+}
+
+/// The bytes, if `padded` writes them like this.
+fn from_padded(text: &[u8]) -> Option<Vec<u8>> {
+    let symbols = match text {
+        [front @ .., b'=', b'='] => front,
+        [front @ .., b'='] => front,
+        _ => text,
+    };
+    let bytes = from_base64(symbols)?;
+    if padded(&bytes).as_slice() == text { Some(bytes) } else { None }
+}
+
+fn first_line(text: &[u8]) -> Option<(&[u8], &[u8])> {
+    for at in 0..text.len() {
+        if text[at] == b'\n' {
+            return Some((&text[..at], &text[at + 1..]));
+        }
+    }
+    None
+}

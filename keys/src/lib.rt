@@ -1,0 +1,252 @@
+//! Keys as text: Bech32, BIP 173, but of any length. Up to four wrong letters in a key are always noticed.
+
+#![targets("x86_64-linux")]
+#![total]
+
+const SYMBOLS: [u8; 32] = *b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+
+/// A key with a prefix, which has small letters.
+pub fn text(prefix: &[u8], key: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.text prefix.now key.now }
+{
+    let fives = to_fives(key);
+    let check = checksum(prefix, &fives);
+    let mut text = Vec::with_capacity(prefix.len() + fives.len() + 7);
+    text.extend_from_slice(prefix);
+    text.push(b'1');
+    for &five in &fives {
+        text.push(symbol(five));
+    }
+    for &five in &check {
+        text.push(symbol(five));
+    }
+    text
+}
+
+/// The same with capital letters, as secret keys are written.
+pub fn secret_text(prefix: &[u8], key: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.capitals (specs.text prefix.now key.now) }
+{
+    let small = text(prefix, key);
+    let mut capitals = Vec::with_capacity(small.len());
+    for &letter in &small {
+        capitals.push(letter.to_ascii_uppercase());
+    }
+    capitals
+}
+
+/// The key, if `text` wrote `given` with this prefix.
+pub fn read(prefix: &[u8], given: &[u8]) -> Option<Vec<u8>>
+    ensures { (key : _) → (result ≡ Some key) ↔ (specs.AreBytes key × (given.now ≡ specs.text prefix.now key)) }
+{
+    let key = parsed(prefix.len(), given);
+    if text(prefix, &key).as_slice() == given { Some(key) } else { None }
+}
+
+/// The key, if `secret_text` wrote `given` with this prefix.
+pub fn read_secret(prefix: &[u8], given: &[u8]) -> Option<Vec<u8>>
+    ensures {
+        (key : _) → (result ≡ Some key) ↔ (specs.AreBytes key × (given.now ≡ specs.capitals (specs.text prefix.now key)))
+    }
+{
+    let key = parsed(prefix.len(), given);
+    if secret_text(prefix, &key).as_slice() == given { Some(key) } else { None }
+}
+
+/// The key of a text that `text` or `secret_text` gave. Of any other text, some bytes.
+fn parsed(prefix_len: usize, given: &[u8]) -> Vec<u8>
+    ensures { (prefix key : List ℕ) → length prefix ≡ prefix_len → specs.AreBytes key → specs.IsText prefix key given.now → result ≡ key }
+{
+    let start = prefix_len.saturating_add(1);
+    let end = given.len().saturating_sub(6);
+    if start > end {
+        return Vec::new();
+    }
+    let mut fives = Vec::with_capacity(end - start);
+    for &letter in &given[start..end] {
+        fives.push(five_of(letter));
+    }
+    from_fives(&fives)
+}
+
+fn symbol(five: u8) -> u8
+    requires { five < 32 }
+    ensures { result ≡ specs.symbol five }
+{
+    SYMBOLS[five as usize]
+}
+
+/// What a letter stands for, small or capital, and 0 for what is none.
+fn five_of(letter: u8) -> u8
+    ensures small { result < 32 }
+    ensures value { (five : ℕ) → five < 32 → (letter ≡ specs.symbol five) ⊎ (letter ≡ specs.capital (specs.symbol five)) → result ≡ five }
+{
+    match letter.to_ascii_lowercase() {
+        b'q' => 0,
+        b'p' => 1,
+        b'z' => 2,
+        b'r' => 3,
+        b'y' => 4,
+        b'9' => 5,
+        b'x' => 6,
+        b'8' => 7,
+        b'g' => 8,
+        b'f' => 9,
+        b'2' => 10,
+        b't' => 11,
+        b'v' => 12,
+        b'd' => 13,
+        b'w' => 14,
+        b'0' => 15,
+        b's' => 16,
+        b'3' => 17,
+        b'j' => 18,
+        b'n' => 19,
+        b'5' => 20,
+        b'4' => 21,
+        b'k' => 22,
+        b'h' => 23,
+        b'c' => 24,
+        b'e' => 25,
+        b'6' => 26,
+        b'm' => 27,
+        b'u' => 28,
+        b'a' => 29,
+        b'7' => 30,
+        b'l' => 31,
+        _ => 0,
+    }
+}
+
+/// The bits in groups of five, filled up with zeros at the end.
+fn to_fives(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.to_fives bytes.now }
+{
+    let mut fives = Vec::new();
+    let mut rest = bytes;
+    while let Some((&[a, b, c, d, e], after)) = rest.split_first_chunk::<5>() {
+        fives.push(a / 8);
+        fives.push(a % 8 * 4 + b / 64);
+        fives.push(b / 2 % 32);
+        fives.push(b % 2 * 16 + c / 16);
+        fives.push(c % 16 * 2 + d / 128);
+        fives.push(d / 4 % 32);
+        fives.push(d % 4 * 8 + e / 32);
+        fives.push(e % 32);
+        rest = after;
+    }
+    match *rest {
+        [a] => {
+            fives.push(a / 8);
+            fives.push(a % 8 * 4);
+        }
+        [a, b] => {
+            fives.push(a / 8);
+            fives.push(a % 8 * 4 + b / 64);
+            fives.push(b / 2 % 32);
+            fives.push(b % 2 * 16);
+        }
+        [a, b, c] => {
+            fives.push(a / 8);
+            fives.push(a % 8 * 4 + b / 64);
+            fives.push(b / 2 % 32);
+            fives.push(b % 2 * 16 + c / 16);
+            fives.push(c % 16 * 2);
+        }
+        [a, b, c, d] => {
+            fives.push(a / 8);
+            fives.push(a % 8 * 4 + b / 64);
+            fives.push(b / 2 % 32);
+            fives.push(b % 2 * 16 + c / 16);
+            fives.push(c % 16 * 2 + d / 128);
+            fives.push(d / 4 % 32);
+            fives.push(d % 4 * 8);
+        }
+        _ => {}
+    }
+    fives
+}
+
+/// The bytes that `to_fives` made these of. Of others, some bytes.
+fn from_fives(fives: &[u8]) -> Vec<u8>
+    requires { specs.AreFives fives.now }
+    ensures { (bytes : List ℕ) → specs.AreBytes bytes → fives.now ≡ specs.to_fives bytes → result ≡ bytes }
+{
+    let mut bytes = Vec::new();
+    let mut rest = fives;
+    while let Some((&[p, q, r, s, t, u, v, w], after)) = rest.split_first_chunk::<8>() {
+        bytes.push(p * 8 + q / 4);
+        bytes.push(q % 4 * 64 + r * 2 + s / 16);
+        bytes.push(s % 16 * 16 + t / 2);
+        bytes.push(t % 2 * 128 + u * 4 + v / 8);
+        bytes.push(v % 8 * 32 + w);
+        rest = after;
+    }
+    if let [p, q, ..] = *rest {
+        bytes.push(p * 8 + q / 4);
+        if let [_, _, r, s, ..] = *rest {
+            bytes.push(q % 4 * 64 + r * 2 + s / 16);
+            if let [_, _, _, _, t, ..] = *rest {
+                bytes.push(s % 16 * 16 + t / 2);
+                if let [_, _, _, _, _, u, v, ..] = *rest {
+                    bytes.push(t % 2 * 128 + u * 4 + v / 8);
+                }
+            }
+        }
+    }
+    bytes
+}
+
+fn checksum(prefix: &[u8], fives: &[u8]) -> [u8; 6]
+    requires { specs.AreFives fives.now }
+    ensures value { result ≡ specs.checksum prefix.now fives.now }
+    ensures small { specs.AreFives result }
+{
+    let mut state = 1;
+    for &letter in prefix {
+        state = mixed(state, letter / 32);
+    }
+    state = mixed(state, 0);
+    for &letter in prefix {
+        state = mixed(state, letter % 32);
+    }
+    for &five in fives {
+        state = mixed(state, five);
+    }
+    for _ in 0..6 {
+        state = mixed(state, 0);
+    }
+    let state = state ^ 1;
+    [
+        (state >> 25 & 31) as u8,
+        (state >> 20 & 31) as u8,
+        (state >> 15 & 31) as u8,
+        (state >> 10 & 31) as u8,
+        (state >> 5 & 31) as u8,
+        (state & 31) as u8,
+    ]
+}
+
+/// The remainder of the text so far, as a polynomial, with one more letter.
+fn mixed(state: u32, five: u8) -> u32
+    ensures { result ≡ specs.mixed state five }
+{
+    let top = state >> 25;
+    let mut next = (state & 0x1ff_ffff) << 5 ^ five as u32;
+    if top & 1 != 0 {
+        next ^= 0x3b6a_57b2;
+    }
+    if top & 2 != 0 {
+        next ^= 0x2650_8e6d;
+    }
+    if top & 4 != 0 {
+        next ^= 0x1ea1_19fa;
+    }
+    if top & 8 != 0 {
+        next ^= 0x3d42_33dd;
+    }
+    if top & 16 != 0 {
+        next ^= 0x2a14_62b3;
+    }
+    next
+}
