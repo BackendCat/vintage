@@ -1,0 +1,28 @@
+"""Files encrypted in the format of age, in Rattle."""
+
+module(
+    name = "vintage",
+    version = "0.1.0",
+)
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = ".cache/rattle",
+)
+
+# SHA-256, HMAC and scrypt.
+bazel_dep(name = "passhash")
+git_override(
+    module_name = "passhash",
+    remote = "https://github.com/BackendCat/passhash.git",
+    tag = "v0.2.0",
+)
+
+# X25519, and random bytes of the kernel.
+bazel_dep(name = "ratchet")
+git_override(
+    module_name = "ratchet",
+    remote = "https://github.com/BackendCat/ratchet.git",
+    tag = "v0.2.0",
+)
