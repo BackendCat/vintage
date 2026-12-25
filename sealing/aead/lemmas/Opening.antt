@@ -80,3 +80,10 @@ one_more left right i x y difference is_x is_y so_far =
         let parts = pushed_apart _ _ x y (sym grown_left ∙ same ∙ grown_right) in
         (bit_or-eq-zero_iff difference (bit_xor x y)).1
           (so_far.1 parts.0, (bit_xor-eq-zero_iff x y).1 parts.1))
+
+-- Under one key and one nonce, no two texts are sealed to the same bytes.
+pub one_text : (key nonce left right : List ℕ) → seal key nonce left ≡ seal key nonce right → left ≡ right
+one_text key nonce left right same =
+    let size : length left + 16 ≡ length (seal key nonce right) = omega (ap length same, length-seal key nonce left) in
+    sym (parts_of_seal key nonce left (seal key nonce right) (length left) same size).1
+    ∙ (parts_of_seal key nonce right (seal key nonce right) (length left) refl size).1

@@ -1,0 +1,119 @@
+//! Stanzas: a file's key, sealed for whoever can open the file.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod hkdf;
+mod passphrase;
+mod secret;
+
+use header::Stanza;
+
+pub use hkdf::hkdf;
+pub use passphrase::{HIGHEST_WORK, wrap_with_passphrase};
+pub use secret::{Secret, wrap_for_key};
+
+/// What opens a file.
+#[derive(Drop)]
+pub enum Identity {
+    X25519(Secret),
+    Passphrase(Vec<u8>),
+}
+
+/// What an identity makes of one stanza or of several.
+#[derive(Clone, Copy)]
+pub enum Unwrapped {
+    /// The key of the file.
+    Key([u8; 16]),
+    /// Nothing here is for this identity, or it was changed.
+    NotOurs,
+    /// Somebody made the stanza so that its secret is the same for everyone.
+    Weak,
+    /// The passphrase would take 2 to the power of this many rounds.
+    TooCostly(u8),
+}
+
+/// The key of the file, by the first identity that opens a stanza, and the first stanza that it opens.
+pub fn file_key(identities: &[Identity], stanzas: &[Stanza], most_work: u8) -> Unwrapped
+    requires { most_work ≤ 24 }
+    ensures { specs.Finds (specs.IsKeyFor identities.now stanzas.now) (specs.NoneOpens identities.now stanzas.now) most_work stanzas.now result }
+{
+    for identity in identities {
+        let unwrapped = unwrap_any(identity, stanzas, most_work);
+        if !matches!(unwrapped, Unwrapped::NotOurs) {
+            return unwrapped;
+        }
+    }
+    Unwrapped::NotOurs
+}
+
+fn unwrap_any(identity: &Identity, stanzas: &[Stanza], most_work: u8) -> Unwrapped
+    requires { most_work ≤ 24 }
+    ensures { specs.Finds (specs.IsKeyOf identity.now stanzas.now) (specs.OpensNone identity.now stanzas.now) most_work stanzas.now result }
+{
+    for stanza in stanzas {
+        let unwrapped = unwrap(identity, stanza, most_work);
+        if !matches!(unwrapped, Unwrapped::NotOurs) {
+            return unwrapped;
+        }
+    }
+    Unwrapped::NotOurs
+}
+
+fn unwrap(identity: &Identity, stanza: &Stanza, most_work: u8) -> Unwrapped
+    requires { most_work ≤ 24 }
+    ensures {
+        specs.Finds (specs.Opens identity.now stanza.now) (specs.OpensNone identity.now [ stanza.now ]) most_work [ stanza.now ] result
+    }
+{
+    match identity {
+        Identity::X25519(secret) => secret.unwrap(stanza),
+        Identity::Passphrase(passphrase) => passphrase::unwrap(passphrase, stanza, most_work),
+    }
+}
+
+/// Whether the standard allows these stanzas in one header, for whomever they are.
+pub fn are_allowed(stanzas: &[Stanza]) -> bool
+    ensures { (result ≡ true) ↔ specs.AreAllowed (length stanzas.now) stanzas.now }
+{
+    for stanza in stanzas {
+        if !is_allowed(stanza, stanzas.len() == 1) {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_allowed(stanza: &Stanza, is_alone: bool) -> bool
+    ensures { (result ≡ true) ↔ specs.IsAllowed (is_alone ≡ true) stanza.now }
+{
+    let Some(kind) = stanza.arguments.first() else { return true };
+    if kind.as_slice() == b"X25519" {
+        secret::share_of(stanza).is_some() && stanza.body.len() == 32
+    } else if kind.as_slice() == b"scrypt" {
+        is_alone && passphrase::salt_of(stanza).is_some() && stanza.body.len() == 32
+    } else {
+        true
+    }
+}
+
+const NO_NONCE: [u8; 12] = [0; 12];
+
+/// Each wrapping key seals only this one text, so one nonce is enough for all of them.
+fn wrap(key: &[u8; 32], file_key: &[u8; 16]) -> Vec<u8>
+    ensures { result ≡ specs.wrapped key.now file_key.now }
+{
+    aead::seal(key, &NO_NONCE, file_key)
+}
+
+fn unwrap_body(key: &[u8; 32], body: &[u8]) -> Option<[u8; 16]>
+    ensures { (file_key : _) → (result ≡ Some file_key) ↔ ((length file_key ≡ 16) × (body.now ≡ specs.wrapped key.now file_key)) }
+{
+    let text = aead::open(key, &NO_NONCE, body)?;
+    let mut file_key = [0; 16];
+    if text.len() != 16 {
+        return None;
+    }
+    file_key.copy_from_slice(&text);
+    Some(file_key)
+}

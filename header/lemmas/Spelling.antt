@@ -1,0 +1,63 @@
+-- No two lists of bytes are written the same in Base64.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+from Rattle.header.specs use AreBytes, to_base64
+from Rattle.matrix_encoding.specs use symbol
+from Rattle.matrix_encoding.specs.Lemmas.Base64 use to_base64-group, to_base64-nil, to_base64-one, to_base64-two
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+same_symbol : (a b : ℕ) → a < 64 → b < 64 → symbol a ≡ symbol b → a ≡ b
+same_symbol a b small_a small_b same = grind
+
+pub same_base64 : (a b : List ℕ) → AreBytes a → AreBytes b → to_base64 a ≡ to_base64 b → a ≡ b
+same_base64 [] [] _ _ _ = refl
+same_base64 [] [ x ] _ _ same = absurd (cc only (to_base64-nil, same, to_base64-one x))
+same_base64 [] [ x, y ] _ _ same = absurd (cc only (to_base64-nil, same, to_base64-two x y))
+same_base64 [] (x ∷ y ∷ z ∷ b) _ _ same = absurd (cc only (to_base64-nil, same, to_base64-group x y z b))
+same_base64 [ p ] [] _ _ same = absurd (cc only (to_base64-nil, same, to_base64-one p))
+same_base64 [ p ] [ x ] in_a in_b same =
+    let is_p : p < 256 = in_a 0 p refl in
+    let is_x : x < 256 = in_b 0 x refl in
+    let whole = sym (to_base64-one p) ∙ same ∙ to_base64-one x in
+    let first = same_symbol (p / 4) (x / 4) (omega is_p) (omega is_x) (cc only whole) in
+    let second = same_symbol (p % 4 * 16) (x % 4 * 16) omega omega (cc only whole) in
+    ap (λ v. [ v ]) (omega only (first, second))
+same_base64 [ p ] [ x, y ] _ _ same = absurd (cc only (to_base64-one p, same, to_base64-two x y))
+same_base64 [ p ] (x ∷ y ∷ z ∷ b) _ _ same = absurd (cc only (to_base64-one p, same, to_base64-group x y z b))
+same_base64 [ p, q ] [] _ _ same = absurd (cc only (to_base64-nil, same, to_base64-two p q))
+same_base64 [ p, q ] [ x ] _ _ same = absurd (cc only (to_base64-two p q, same, to_base64-one x))
+same_base64 [ p, q ] [ x, y ] in_a in_b same =
+    let is_p : p < 256 = in_a 0 p refl in
+    let is_q : q < 256 = in_a 1 q refl in
+    let is_x : x < 256 = in_b 0 x refl in
+    let is_y : y < 256 = in_b 1 y refl in
+    let whole = sym (to_base64-two p q) ∙ same ∙ to_base64-two x y in
+    let first = same_symbol (p / 4) (x / 4) (omega is_p) (omega is_x) (cc only whole) in
+    let second = same_symbol (p % 4 * 16 + q / 16) (x % 4 * 16 + y / 16) (omega is_q) (omega is_y) (cc only whole) in
+    let third = same_symbol (q % 16 * 4) (y % 16 * 4) omega omega (cc only whole) in
+    let one : p ≡ x = omega only (first, second, is_q, is_y) in
+    let two : q ≡ y = omega only (second, third, is_q, is_y) in
+    λ i. [ one i, two i ]
+same_base64 [ p, q ] (x ∷ y ∷ z ∷ b) _ _ same = absurd (cc only (to_base64-two p q, same, to_base64-group x y z b))
+same_base64 (p ∷ q ∷ r ∷ a) [] _ _ same = absurd (cc only (to_base64-nil, same, to_base64-group p q r a))
+same_base64 (p ∷ q ∷ r ∷ a) [ x ] _ _ same = absurd (cc only (to_base64-group p q r a, same, to_base64-one x))
+same_base64 (p ∷ q ∷ r ∷ a) [ x, y ] _ _ same = absurd (cc only (to_base64-group p q r a, same, to_base64-two x y))
+same_base64 (p ∷ q ∷ r ∷ a) (x ∷ y ∷ z ∷ b) in_a in_b same =
+    let is_p : p < 256 = in_a 0 p refl in
+    let is_q : q < 256 = in_a 1 q refl in
+    let is_r : r < 256 = in_a 2 r refl in
+    let is_x : x < 256 = in_b 0 x refl in
+    let is_y : y < 256 = in_b 1 y refl in
+    let is_z : z < 256 = in_b 2 z refl in
+    let whole = sym (to_base64-group p q r a) ∙ same ∙ to_base64-group x y z b in
+    let first = same_symbol (p / 4) (x / 4) (omega is_p) (omega is_x) (cc only whole) in
+    let second = same_symbol (p % 4 * 16 + q / 16) (x % 4 * 16 + y / 16) (omega is_q) (omega is_y) (cc only whole) in
+    let third = same_symbol (q % 16 * 4 + r / 64) (y % 16 * 4 + z / 64) (omega is_r) (omega is_z) (cc only whole) in
+    let fourth = same_symbol (r % 64) (z % 64) omega omega (cc only whole) in
+    let one : p ≡ x = omega only (first, second, is_q, is_y) in
+    let two : q ≡ y = omega only (second, third, is_q, is_y, is_r, is_z) in
+    let three : r ≡ z = omega only (third, fourth, is_r, is_z) in
+    let rest = same_base64 a b (λ i. in_a (suc (suc (suc i)))) (λ i. in_b (suc (suc (suc i)))) (cc only whole) in
+    λ i. one i ∷ two i ∷ three i ∷ rest i

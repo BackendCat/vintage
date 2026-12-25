@@ -1,0 +1,126 @@
+-- The search through identities and stanzas, and that it can find only one key.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.aead.specs use seal
+from Rattle.aead.specs.Lemmas.Opening use one_text
+from Rattle.header.specs use to_base64
+from Rattle.header.specs.Lemmas.Spelling use same_base64
+from Rattle.header.types use Stanza
+from Rattle.recipients.specs use
+    AreAllowed, Finds, IsAllowed, IsKeyFor, IsKeyOf, IsSalt, IsShare, NoneOpens, Opens, OpensNone, OpensWithPassphrase,
+    OpensWithSecret, decimal, key_from_shared, public_key, stretched, wrapped
+from Rattle.recipients.types use Identity, Key, NotOurs, Passphrase, TooCostly, Unwrapped, Weak, X25519
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Searching
+
+none_of_more : (identity : Identity) (stanza : Stanza) (rest : List Stanza) → OpensNone identity (stanza ∷ rest)
+    → OpensNone identity [ stanza ] × OpensNone identity rest
+none_of_more (X25519 _) stanza rest none = ((none.0, none.1, tt), none.2)
+none_of_more (Passphrase _) stanza rest none = ((none.0, tt), none.1)
+
+none_of_all : (identity : Identity) (stanza : Stanza) (rest : List Stanza) → OpensNone identity [ stanza ] → OpensNone identity rest
+    → OpensNone identity (stanza ∷ rest)
+none_of_all (X25519 _) stanza rest one others = (one.0, one.1, others)
+none_of_all (Passphrase _) stanza rest one others = (one.0, others)
+
+pub found_here : (identity : Identity) (stanza : Stanza) (rest : List Stanza) (most : ℕ) (it : Unwrapped) → it ≢ NotOurs
+    → Finds (Opens identity stanza) (OpensNone identity [ stanza ]) most [ stanza ] it
+    → Finds (IsKeyOf identity (stanza ∷ rest)) (OpensNone identity (stanza ∷ rest)) most (stanza ∷ rest) it
+found_here identity stanza rest most (Key key) _ is = inl is
+found_here identity stanza rest most NotOurs other _ = absurd (other refl)
+found_here identity stanza rest most Weak _ is =
+    ((λ none. is.0 (none_of_more identity stanza rest none).0),
+     λ key key_is. elim key_is [ inl opens ↦ is.1 key opens | inr later ↦ is.0 later.0 ])
+found_here identity stanza rest most (TooCostly _) _ is = λ within. is (within.0, tt)
+
+pub found_later : (identity : Identity) (stanza : Stanza) (rest : List Stanza) (most : ℕ) (it : Unwrapped)
+    → OpensNone identity [ stanza ]
+    → Finds (IsKeyOf identity rest) (OpensNone identity rest) most rest it
+    → Finds (IsKeyOf identity (stanza ∷ rest)) (OpensNone identity (stanza ∷ rest)) most (stanza ∷ rest) it
+found_later identity stanza rest most (Key key) none is = inr (none, is)
+found_later identity stanza rest most NotOurs none is = none_of_all identity stanza rest none is
+found_later identity stanza rest most Weak none is =
+    ((λ all. is.0 (none_of_more identity stanza rest all).1),
+     λ key key_is. elim key_is [ inl opens ↦ no_key identity none key opens | inr later ↦ is.1 key later.1 ])
+  where
+    no_key : (identity : Identity) → OpensNone identity [ stanza ] → (key : List ℕ) → Opens identity stanza key → ⊥
+    no_key (X25519 _) none key opens = none.0 key opens
+    no_key (Passphrase _) none key opens = none.0 key opens
+found_later identity stanza rest most (TooCostly _) none is = λ within. is within.1
+
+no_key_of : (identity : Identity) (stanzas : List Stanza) → OpensNone identity stanzas → (key : List ℕ) → IsKeyOf identity stanzas key → ⊥
+no_key_of identity [] _ key is = is
+no_key_of (X25519 _) (stanza ∷ rest) none key (inl opens) = none.0 key opens
+no_key_of (Passphrase _) (stanza ∷ rest) none key (inl opens) = none.0 key opens
+no_key_of (X25519 it) (stanza ∷ rest) none key (inr later) = no_key_of (X25519 it) rest none.2 key later.1
+no_key_of (Passphrase it) (stanza ∷ rest) none key (inr later) = no_key_of (Passphrase it) rest none.1 key later.1
+
+pub found_by_first : (identity : Identity) (rest : List Identity) (stanzas : List Stanza) (most : ℕ) (it : Unwrapped) → it ≢ NotOurs
+    → Finds (IsKeyOf identity stanzas) (OpensNone identity stanzas) most stanzas it
+    → Finds (IsKeyFor (identity ∷ rest) stanzas) (NoneOpens (identity ∷ rest) stanzas) most stanzas it
+found_by_first identity rest stanzas most (Key key) _ is = inl is
+found_by_first identity rest stanzas most NotOurs other _ = absurd (other refl)
+found_by_first identity rest stanzas most Weak _ is =
+    ((λ none. is.0 none.0), λ key key_is. elim key_is [ inl opens ↦ is.1 key opens | inr later ↦ is.0 later.0 ])
+found_by_first identity rest stanzas most (TooCostly _) _ is = is
+
+pub found_by_other : (identity : Identity) (rest : List Identity) (stanzas : List Stanza) (most : ℕ) (it : Unwrapped)
+    → OpensNone identity stanzas
+    → Finds (IsKeyFor rest stanzas) (NoneOpens rest stanzas) most stanzas it
+    → Finds (IsKeyFor (identity ∷ rest) stanzas) (NoneOpens (identity ∷ rest) stanzas) most stanzas it
+found_by_other identity rest stanzas most (Key key) none is = inr (none, is)
+found_by_other identity rest stanzas most NotOurs none is = (none, is)
+found_by_other identity rest stanzas most Weak none is =
+    ((λ all. is.0 all.1),
+     λ key key_is. elim key_is [ inl opens ↦ no_key_of identity stanzas none key opens | inr later ↦ is.1 key later.1 ])
+found_by_other identity rest stanzas most (TooCostly _) none is = is
+
+-- ---- One key
+
+pub one_share : (stanza : Stanza) (a b : List ℕ) → IsShare stanza a → IsShare stanza b → a ≡ b
+one_share stanza a b is_a is_b = same_base64 a b is_a.2 is_b.2 (cc only (sym is_a.0 ∙ is_b.0))
+
+pub same_decimal : (a b : ℕ) → a < 64 → b < 64 → decimal a ≡ decimal b → a ≡ b
+same_decimal a b small_a small_b same = grind
+
+pub one_salt : (stanza : Stanza) (a b : List ℕ) (work_a work_b : ℕ) → IsSalt stanza a work_a → IsSalt stanza b work_b
+    → (a ≡ b) × (work_a ≡ work_b)
+one_salt stanza a b work_a work_b is_a is_b =
+    let same = sym is_a.0 ∙ is_b.0 in
+    (same_base64 a b is_a.2 is_b.2 (cc only same), same_decimal work_a work_b is_a.4 is_b.4 (cc only same))
+
+one_for_identity : (identity : Identity) (stanza : Stanza) (a b : List ℕ) → Opens identity stanza a → Opens identity stanza b → a ≡ b
+one_for_identity (X25519 it) stanza a b (share_a, is_a, _, _, body_a) (share_b, is_b, _, _, body_b) =
+    let share = one_share stanza share_a share_b is_a is_b in
+    one_text (key_from_shared (rfc.x25519 it.secret share_b) share_b (public_key it.secret)) _ a b
+      (ap (λ s. wrapped (key_from_shared (rfc.x25519 it.secret s) s (public_key it.secret)) a) (sym share) ∙ sym body_a ∙ body_b)
+one_for_identity (Passphrase it) stanza a b (salt_a, work_a, is_a, _, body_a) (salt_b, work_b, is_b, _, body_b) =
+    let same = one_salt stanza salt_a salt_b work_a work_b is_a is_b in
+    one_text (stretched it salt_b work_b) _ a b
+      ((λ i. wrapped (stretched it (sym same.0 i) (sym same.1 i)) a) ∙ sym body_a ∙ body_b)
+
+one_key_of : (identity : Identity) (stanzas : List Stanza) (a b : List ℕ) → IsKeyOf identity stanzas a → IsKeyOf identity stanzas b → a ≡ b
+one_key_of identity [] a b none _ = absurd none
+one_key_of identity (stanza ∷ rest) a b (inl left) (inl right) = one_for_identity identity stanza a b left right
+one_key_of identity (stanza ∷ rest) a b (inl left) (inr right) = absurd (no_key_of identity [ stanza ] right.0 a (inl left))
+one_key_of identity (stanza ∷ rest) a b (inr left) (inl right) = absurd (no_key_of identity [ stanza ] left.0 b (inl right))
+one_key_of identity (stanza ∷ rest) a b (inr left) (inr right) = one_key_of identity rest a b left.1 right.1
+
+pub one_key : (identities : List Identity) (stanzas : List Stanza) (a b : List ℕ)
+    → IsKeyFor identities stanzas a → IsKeyFor identities stanzas b → a ≡ b
+one_key [] stanzas a b none _ = absurd none
+one_key (identity ∷ rest) stanzas a b (inl left) (inl right) = one_key_of identity stanzas a b left right
+one_key (identity ∷ rest) stanzas a b (inl left) (inr right) = absurd (no_key_of identity stanzas right.0 a left)
+one_key (identity ∷ rest) stanzas a b (inr left) (inl right) = absurd (no_key_of identity stanzas left.0 b right)
+one_key (identity ∷ rest) stanzas a b (inr left) (inr right) = one_key rest stanzas a b left.1 right.1
+
+pub no_key_for : (identities : List Identity) (stanzas : List Stanza) → NoneOpens identities stanzas
+    → (key : List ℕ) → IsKeyFor identities stanzas key → ⊥
+no_key_for [] stanzas _ key is = is
+no_key_for (identity ∷ rest) stanzas none key (inl is) = no_key_of identity stanzas none.0 key is
+no_key_for (identity ∷ rest) stanzas none key (inr is) = no_key_for rest stanzas none.1 key is.1

@@ -1,0 +1,172 @@
+-- The stanzas that this library knows, as C2SP `age.md` states them. A reader has to trust this file.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aead.specs use seal
+from Rattle.header.specs use AreBytes, to_base64
+from Rattle.header.types use Stanza
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.kdf.specs.Scrypt use scrypt
+from Rattle.recipients.types use Identity, Key, NotOurs, Passphrase, X25519, TooCostly, Unwrapped, Weak
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from native.Bool use ltb
+from native.List use length, replicate
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- HKDF with SHA-256, RFC 5869, sections 2.2 and 2.3, for one block of 32 bytes.
+unfoldable pub hkdf : (secret salt info : List ℕ) → List ℕ
+hkdf secret salt info = hmac (hmac salt secret) (info ++ [ 1 ])
+
+-- The key of the file, sealed under a key that seals nothing else.
+abbrev pub wrapped : (key file_key : List ℕ) → List ℕ
+wrapped key file_key = seal key (replicate 12 0) file_key
+
+-- "age-encryption.org/v1/"
+abbrev pub LABEL : List ℕ
+LABEL = [ 97, 103, 101, 45, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 46, 111, 114, 103, 47, 118, 49, 47 ]
+
+-- ---- X25519
+
+-- "X25519"
+abbrev pub SHARE : List ℕ
+SHARE = [ 88, 50, 53, 53, 49, 57 ]
+
+abbrev pub public_key : (secret : List ℕ) → List ℕ
+public_key secret = rfc.x25519 secret rfc.basepoint
+
+abbrev pub key_from_shared : (shared share public : List ℕ) → List ℕ
+key_from_shared shared share public = hkdf shared (share ++ public) (LABEL ++ SHARE)
+
+abbrev pub IsShare : (stanza : Stanza) (share : List ℕ) → Type 0
+IsShare stanza share = (stanza.arguments ≡ [ SHARE, to_base64 share ]) × (length share ≡ 32) × AreBytes share
+
+abbrev pub OpensWithSecret : (secret : List ℕ) → Stanza → (file_key : List ℕ) → Type 0
+OpensWithSecret secret stanza file_key =
+    (share : List ℕ) × IsShare stanza share × (length file_key ≡ 16)
+    × (rfc.x25519 secret share ≢ replicate 32 0)
+    × (stanza.body ≡ wrapped (key_from_shared (rfc.x25519 secret share) share (public_key secret)) file_key)
+
+-- A share that makes the secret zero for everyone ends the reading, also in a stanza for somebody else.
+abbrev pub IsNotWeak : (secret : List ℕ) → Stanza → Type 0
+IsNotWeak secret stanza = (share : List ℕ) → IsShare stanza share → rfc.x25519 secret share ≢ replicate 32 0
+
+-- What is written for the owner of a public key, with a secret that was drawn for this stanza alone.
+abbrev pub for_key : (public drawn file_key : List ℕ) → Stanza
+for_key public drawn file_key =
+    let share = public_key drawn in
+    record {
+      arguments = [ SHARE, to_base64 share ];
+      body = wrapped (key_from_shared (rfc.x25519 drawn public) share public) file_key;
+    }
+
+abbrev pub WrapsForKey : (public drawn file_key : List ℕ) → Option Stanza → Type 0
+WrapsForKey public drawn file_key none = rfc.x25519 drawn public ≡ replicate 32 0
+WrapsForKey public drawn file_key (some stanza) =
+    (rfc.x25519 drawn public ≢ replicate 32 0) × (stanza ≡ for_key public drawn file_key)
+
+-- ---- A passphrase
+
+-- "scrypt"
+abbrev pub SALT : List ℕ
+SALT = [ 115, 99, 114, 121, 112, 116 ]
+
+-- Without zeros in front, for numbers below 100.
+abbrev pub decimal : ℕ → List ℕ
+decimal n = cond (ltb n 10) [ 48 + n ] [ 48 + n / 10, 48 + n % 10 ]
+
+-- The number of rounds is 2 to the power of `work`. From 64 on, no memory could hold what they need.
+abbrev pub stretched : (passphrase salt : List ℕ) (work : ℕ) → List ℕ
+stretched passphrase salt work = scrypt passphrase (LABEL ++ SALT ++ salt) (2 ^ work) 8 1 32
+
+abbrev pub IsSalt : (stanza : Stanza) (salt : List ℕ) (work : ℕ) → Type 0
+IsSalt stanza salt work =
+    (stanza.arguments ≡ [ SALT, to_base64 salt, decimal work ]) × (length salt ≡ 16) × AreBytes salt
+    × (0 < work) × (work < 64)
+
+abbrev pub OpensWithPassphrase : (passphrase : List ℕ) → Stanza → (file_key : List ℕ) → Type 0
+OpensWithPassphrase passphrase stanza file_key =
+    (salt : List ℕ) × (work : ℕ) × IsSalt stanza salt work × (length file_key ≡ 16)
+    × (stanza.body ≡ wrapped (stretched passphrase salt work) file_key)
+
+abbrev pub for_passphrase : (passphrase salt : List ℕ) (work : ℕ) (file_key : List ℕ) → Stanza
+for_passphrase passphrase salt work file_key = record {
+  arguments = [ SALT, to_base64 salt, decimal work ];
+  body = wrapped (stretched passphrase salt work) file_key;
+}
+
+-- ---- Identities
+
+abbrev pub Opens : Identity → Stanza → (file_key : List ℕ) → Type 0
+Opens (X25519 it) = OpensWithSecret it.secret
+Opens (Passphrase passphrase) = OpensWithPassphrase passphrase
+
+abbrev pub OpensNone : Identity → List Stanza → Type 0
+OpensNone identity [] = Unit {0}
+OpensNone (X25519 it) (stanza ∷ rest) =
+    ((file_key : List ℕ) → OpensWithSecret it.secret stanza file_key → ⊥) × IsNotWeak it.secret stanza × OpensNone (X25519 it) rest
+OpensNone (Passphrase passphrase) (stanza ∷ rest) =
+    ((file_key : List ℕ) → OpensWithPassphrase passphrase stanza file_key → ⊥) × OpensNone (Passphrase passphrase) rest
+
+-- The first stanza that opens counts.
+abbrev pub IsKeyOf : Identity → List Stanza → (file_key : List ℕ) → Type 0
+IsKeyOf identity [] file_key = ⊥
+IsKeyOf identity (stanza ∷ rest) file_key =
+    Opens identity stanza file_key ⊎ OpensNone identity [ stanza ] × IsKeyOf identity rest file_key
+
+-- And the first identity that opens one.
+abbrev pub IsKeyFor : List Identity → List Stanza → (file_key : List ℕ) → Type 0
+IsKeyFor [] stanzas file_key = ⊥
+IsKeyFor (identity ∷ rest) stanzas file_key =
+    IsKeyOf identity stanzas file_key ⊎ OpensNone identity stanzas × IsKeyFor rest stanzas file_key
+
+abbrev pub NoneOpens : List Identity → List Stanza → Type 0
+NoneOpens [] stanzas = Unit {0}
+NoneOpens (identity ∷ rest) stanzas = OpensNone identity stanzas × NoneOpens rest stanzas
+
+-- ---- What one header may hold
+
+abbrev pub IsKind : (kind : List ℕ) → Stanza → Type 0
+IsKind kind stanza = (rest : List (List ℕ)) × (stanza.arguments ≡ kind ∷ rest)
+
+-- Each stanza of a kind that the standard defines has the right shape, for whomever it is, and one for a passphrase
+-- stands alone: so whoever knows the passphrase knows that only somebody who knows it can have made the file.
+abbrev pub IsAllowed : (IsAlone : Type 0) → Stanza → Type 0
+IsAllowed IsAlone stanza =
+    (IsKind SHARE stanza → (share : List ℕ) × IsShare stanza share × (length stanza.body ≡ 32))
+    × (IsKind SALT stanza → IsAlone × (salt : List ℕ) × (work : ℕ) × IsSalt stanza salt work × (length stanza.body ≡ 32))
+
+abbrev pub AreAllowed : (count : ℕ) → List Stanza → Type 0
+AreAllowed count [] = Unit {0}
+AreAllowed count (stanza ∷ rest) = IsAllowed (count ≡ 1) stanza × AreAllowed count rest
+
+-- No passphrase takes more than 2 ^ `most` rounds.
+abbrev pub IsWithin : (most : ℕ) → List Stanza → Type 0
+IsWithin most [] = Unit {0}
+IsWithin most (stanza ∷ rest) =
+    ((salt : List ℕ) (work : ℕ) → IsSalt stanza salt work → work ≤ most) × IsWithin most rest
+
+-- ---- What the search for a key says
+
+abbrev pub Finds : (IsKey : List ℕ → Type 0) (IsNone : Type 0) (most : ℕ) → List Stanza → Unwrapped → Type 0
+Finds IsKey IsNone most stanzas (Key file_key) = IsKey file_key
+Finds IsKey IsNone most stanzas NotOurs = IsNone
+Finds IsKey IsNone most stanzas Weak = (IsNone → ⊥) × ((file_key : List ℕ) → IsKey file_key → ⊥)
+Finds IsKey IsNone most stanzas (TooCostly _) = IsWithin most stanzas → ⊥
+
+abbrev pub UnwrapsWithSecret : (secret : List ℕ) → Stanza → Unwrapped → Type 0
+UnwrapsWithSecret secret stanza =
+    Finds (OpensWithSecret secret stanza)
+      (((file_key : List ℕ) → OpensWithSecret secret stanza file_key → ⊥) × IsNotWeak secret stanza) 0 []
+
+abbrev pub UnwrapsWithPassphrase : (passphrase : List ℕ) (most : ℕ) → Stanza → Unwrapped → Type 0
+UnwrapsWithPassphrase passphrase most stanza =
+    Finds (OpensWithPassphrase passphrase stanza) ((file_key : List ℕ) → OpensWithPassphrase passphrase stanza file_key → ⊥)
+      most [ stanza ]

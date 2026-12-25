@@ -1,0 +1,12 @@
+//! HKDF with SHA-256, RFC 5869, for one block of 32 bytes: the format never asks for more.
+
+use kdf::hmac_sha256;
+
+pub fn hkdf(secret: &[u8], salt: &[u8], info: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.hkdf secret.now salt.now info.now }
+{
+    let mut message = Vec::with_capacity(info.len() + 1);
+    message.extend_from_slice(info);
+    message.push(1);
+    hmac_sha256(&hmac_sha256(salt, secret), &message)
+}

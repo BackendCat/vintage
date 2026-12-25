@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aead.specs use seal
-from Rattle.aead.specs.Lemmas.Opening use length-seal, parts_of_seal
+from Rattle.aead.specs.Lemmas.Opening use one_text
 from Rattle.payload.specs use AreNext, ArePieces, IsSealed, cut, joined, nonce_of, sealed
 from Rattle.payload.specs.Lemmas.Pieces use cut-long, cut-short, last_piece, piece_in_front
 from native.List use drop, length, length-append, length-drop, length-take_of_le, take, take-append-drop
@@ -43,13 +43,6 @@ written_is_sealed key (x ∷ content) small =
     (cut (x ∷ content), (inl good.0, omega (good.2, small)), good.1, refl)
 
 -- ---- One content
-
-one_text : (key nonce left right : List ℕ) → seal key nonce left ≡ seal key nonce right → left ≡ right
-one_text key nonce left right same =
-    let size : length left + 16 ≡ length (seal key nonce right) = omega (ap length same, length-seal key nonce left) in
-    let size' : length left + 16 ≡ length (seal key nonce right) = size in
-    sym (parts_of_seal key nonce left (seal key nonce right) (length left) same size).1
-    ∙ (parts_of_seal key nonce right (seal key nonce right) (length left) refl size').1
 
 pub one_content : (fuel : ℕ) (key : List ℕ) (number : ℕ) (payload left right : List ℕ) → length payload < fuel
     → IsSealed key number payload left → IsSealed key number payload right → left ≡ right

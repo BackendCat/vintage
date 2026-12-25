@@ -1,0 +1,98 @@
+//! A file's key for whoever knows the passphrase.
+
+use super::{Unwrapped, unwrap_body, wrap};
+use header::{Stanza, from_base64};
+use kdf::scrypt;
+use matrix_encoding::to_base64;
+
+/// Nobody can ask for more than 2 to the power of this many rounds. They would take 16 GiB of memory.
+pub const HIGHEST_WORK: u8 = 24;
+
+/// A salt, and the exponent of the number of rounds.
+#[derive(Clone, Copy)]
+pub(crate) struct Salt {
+    pub(crate) bytes: [u8; 16],
+    pub(crate) work: u8,
+}
+
+pub fn wrap_with_passphrase(passphrase: &[u8], salt: &[u8; 16], work: u8, file_key: &[u8; 16]) -> Stanza
+    requires { (0 < work) × (work ≤ 24) }
+    ensures { result ≡ specs.for_passphrase passphrase.now salt.now work file_key.now }
+{
+    let mut arguments = Vec::with_capacity(3);
+    arguments.push(b"scrypt".to_vec());
+    arguments.push(to_base64(salt).as_bytes().to_vec());
+    arguments.push(decimal(work));
+    let body = wrap(&stretched(passphrase, &Salt { bytes: *salt, work }), file_key);
+    Stanza { arguments, body }
+}
+
+pub(crate) fn unwrap(passphrase: &[u8], stanza: &Stanza, most_work: u8) -> Unwrapped
+    requires { most_work ≤ 24 }
+    ensures { specs.UnwrapsWithPassphrase passphrase.now most_work stanza.now result }
+{
+    let Some(salt) = salt_of(stanza) else { return Unwrapped::NotOurs };
+    if stanza.body.len() != 32 {
+        return Unwrapped::NotOurs;
+    }
+    if salt.work > most_work {
+        return Unwrapped::TooCostly(salt.work);
+    }
+    match unwrap_body(&stretched(passphrase, &salt), &stanza.body) {
+        Some(key) => Unwrapped::Key(key),
+        None => Unwrapped::NotOurs,
+    }
+}
+
+fn stretched(passphrase: &[u8], salt: &Salt) -> [u8; 32]
+    requires { (0 < salt.now.work) × (salt.now.work ≤ 24) }
+    ensures { result ≡ specs.stretched passphrase.now salt.now.bytes salt.now.work }
+{
+    let mut labelled = Vec::with_capacity(44);
+    labelled.extend_from_slice(b"age-encryption.org/v1/scrypt");
+    labelled.extend_from_slice(&salt.bytes);
+    let mut key = [0; 32];
+    key.copy_from_slice(&scrypt(passphrase, &labelled, 1 << salt.work, 8, 1, 32));
+    key
+}
+
+pub(crate) fn salt_of(stanza: &Stanza) -> Option<Salt>
+    ensures { (salt : _) → (result ≡ Some salt) ↔ specs.IsSalt stanza.now salt.bytes salt.work }
+{
+    let [kind, symbols, digits] = stanza.arguments.as_slice() else { return None };
+    if kind.as_slice() != b"scrypt" {
+        return None;
+    }
+    let bytes = from_base64(symbols)?;
+    if bytes.len() != 16 {
+        return None;
+    }
+    let work = from_decimal(digits)?;
+    let mut salt = Salt { bytes: [0; 16], work };
+    salt.bytes.copy_from_slice(&bytes);
+    Some(salt)
+}
+
+fn decimal(work: u8) -> Vec<u8>
+    requires { work < 100 }
+    ensures { result ≡ specs.decimal work }
+{
+    let mut digits = Vec::with_capacity(2);
+    if work >= 10 {
+        digits.push(b'0' + work / 10);
+    }
+    digits.push(b'0' + work % 10);
+    digits
+}
+
+/// A number from 1 to 63: with more, no memory could hold what scrypt needs.
+fn from_decimal(digits: &[u8]) -> Option<u8>
+    ensures { (work : _) → (result ≡ Some work) ↔ ((0 < work) × (work < 64) × (digits.now ≡ specs.decimal work)) }
+{
+    let work = match digits {
+        [one @ b'1'..=b'9'] => one - b'0',
+        [ten @ b'1'..=b'6', one @ b'0'..=b'9'] => (ten - b'0') * 10 + (one - b'0'),
+        _ => return None,
+    };
+    if work < 64 { Some(work) } else { None }
+}
