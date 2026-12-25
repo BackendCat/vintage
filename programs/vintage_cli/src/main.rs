@@ -148,23 +148,24 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
             Err(_) => break Vec::new(),
         }
     };
-    let has_passphrase = stanzas.iter().any(|stanza| is_kind(stanza, b"scrypt"));
+    let has_passphrase = matches!(stanzas.as_slice(), [only] if is_kind(only, b"scrypt"));
     let identities = if has_passphrase {
         if !from.identity_files.is_empty() {
             return Err(wrong_call("this file is encrypted with a passphrase, so leave `-i` out"));
         }
         vec![Identity::Passphrase(passphrase()?)]
-    } else if !stanzas.is_empty() && from.identity_files.is_empty() {
+    } else if stanzas.iter().any(|stanza| is_kind(stanza, b"X25519")) && from.identity_files.is_empty() {
         return Err(wrong_call("this file is encrypted to keys. Name the file with your secret key: `-i PATH`"));
     } else {
         identities(&from.identity_files)?
     };
     let words = |why: Refused| {
-        let mut message = in_words(why, has_passphrase);
-        if why == Refused::NotForUs && !has_passphrase {
-            message.push_str(&other_kinds(&stanzas));
-        }
-        refused(message)
+        let others = other_kinds(&stanzas);
+        refused(match why {
+            Refused::NotForUs if identities.is_empty() => format!("this program can't open it. {others}"),
+            Refused::NotForUs if !has_passphrase && !others.is_empty() => format!("{}. {others}", in_words(why, false)),
+            _ => in_words(why, has_passphrase),
+        })
     };
 
     let (mut opener, first) = Opener::new(&identities, from.most_work).push(&held).map_err(words)?;
@@ -245,12 +246,12 @@ fn is_kind(stanza: &Stanza, kind: &[u8]) -> bool {
     stanza.arguments.first().is_some_and(|name| name == kind)
 }
 
-/// Who else could open the file, if this program can't.
+/// What else could open the file, if this program can't.
 fn other_kinds(stanzas: &[Stanza]) -> String {
     let mut kinds: Vec<String> = Vec::new();
     for stanza in stanzas {
         let Some(name) = stanza.arguments.first() else { continue };
-        let name = String::from_utf8_lossy(name).into_owned();
+        let name = failure::clean(&String::from_utf8_lossy(name));
         if name != "X25519" && !kinds.contains(&name) {
             kinds.push(name);
         }
@@ -258,7 +259,7 @@ fn other_kinds(stanzas: &[Stanza]) -> String {
     if kinds.is_empty() {
         return String::new();
     }
-    format!(". It is also encrypted in ways that this program doesn't have, and age or a plugin of it may: {}", kinds.join(", "))
+    format!("It is encrypted in ways that this program doesn't have, and age or a plugin of it may: {}", kinds.join(", "))
 }
 
 /// With the same words as age, and silent if age is told to be.

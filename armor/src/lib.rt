@@ -162,13 +162,14 @@ fn padded(bytes: &[u8]) -> Vec<u8> {
 
 /// The bytes, if `padded` writes them like this.
 fn from_padded(text: &[u8]) -> Option<Vec<u8>> {
-    let symbols = match text {
-        [front @ .., b'=', b'='] => front,
-        [front @ .., b'='] => front,
-        _ => text,
-    };
-    let bytes = from_base64(symbols)?;
-    if padded(&bytes).as_slice() == text { Some(bytes) } else { None }
+    if text.len() % 4 != 0 {
+        return None;
+    }
+    match text {
+        [symbols @ .., b'=', b'='] => from_base64(symbols),
+        [symbols @ .., b'='] => from_base64(symbols),
+        _ => from_base64(text),
+    }
 }
 
 fn first_line(text: &[u8]) -> Option<(&[u8], &[u8])> {
