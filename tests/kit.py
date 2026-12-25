@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 TOOLS = Path(os.environ.get("VINTAGE_TOOLS", ROOT / ".cache/tools"))
 PROGRAM = Path(os.environ.get("VINTAGE", ROOT / ".scratch/unproved/vintage")).absolute()
+DRIVER = PROGRAM.with_name("driver")
 SCRIPT = ROOT / "programs/vintage_cli/vintage.sh"
 AGE, AGE_KEYGEN = TOOLS / "age/age", TOOLS / "age/age-keygen"
 RAGE = TOOLS / "rage/rage"

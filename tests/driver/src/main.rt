@@ -1,0 +1,94 @@
+//! Runs one call for each line of its input, `CALL ARGUMENT..`, and prints `ok RESULT..` or `none`, so that a script can
+//! compare the parts with published vectors. For tests only: it panics at input that it does not know. Bytes are written in
+//! hexadecimal, with `-` for none.
+
+use hybrid::{Secret, key_and_nonce, send};
+use mlkem::{decapsulate_768, encapsulate_768, generate_768};
+use std::fmt::Write as _;
+use std::io;
+
+#[unconfined]
+fn main() -> u8 {
+    for line in io::stdin().lines() {
+        let Ok(line) = line else { return 1 };
+        let words: Vec<&str> = line.split(' ').collect();
+        match answer(&words) {
+            Some(results) => {
+                let shown: Vec<String> = results.iter().map(|result| written(result)).collect();
+                println!("ok {}", shown.join(" "));
+            }
+            None => println!("none"),
+        }
+    }
+    0
+}
+
+fn answer(words: &[&str]) -> Option<Vec<Vec<u8>>> {
+    Some(match (words[0], &words[1..]) {
+        ("chacha20", [key, first, nonce, text]) => {
+            vec![chacha20::chacha20(&fixed(key), first.parse().unwrap(), &fixed(nonce), &bytes(text))]
+        }
+        ("poly1305", [key, text]) => vec![poly1305::poly1305(&fixed(key), &bytes(text)).to_vec()],
+        ("seal", [key, nonce, text]) => vec![aead::seal(&fixed(key), &fixed(nonce), &bytes(text))],
+        ("open", [key, nonce, sealed]) => vec![aead::open(&fixed(key), &fixed(nonce), &bytes(sealed))?],
+        ("x25519", [secret, public]) => {
+            let mut shared = [0; 32];
+            x25519::ecdh(&mut shared, &fixed(secret), &fixed(public));
+            vec![shared.to_vec()]
+        }
+        ("mlkem_keys", [seed]) => {
+            let mut public = [0; 1184];
+            let mut secret = [0; 2400];
+            generate_768(&fixed(seed), &mut public, &mut secret);
+            vec![public.to_vec(), secret.to_vec()]
+        }
+        ("mlkem_encapsulate", [public, message]) => {
+            let mut sent = [0; 1088];
+            let mut shared = [0; 32];
+            if !encapsulate_768(&fixed(public), &fixed(message), &mut sent, &mut shared) {
+                return None;
+            }
+            vec![sent.to_vec(), shared.to_vec()]
+        }
+        ("mlkem_decapsulate", [secret, sent]) => {
+            let mut shared = [0; 32];
+            if !decapsulate_768(&fixed(secret), &fixed(sent), &mut shared) {
+                return None;
+            }
+            vec![shared.to_vec()]
+        }
+        ("hybrid_public", [seed]) => vec![Secret::new(fixed(seed)).public().to_vec()],
+        ("hybrid_send", [public, message, own]) => {
+            let (sent, shared) = send(&fixed(public), &fixed(message), &fixed(own))?;
+            vec![sent.to_vec(), shared.to_vec()]
+        }
+        ("hybrid_receive", [seed, sent]) => vec![Secret::new(fixed(seed)).receive(&fixed(sent))?.to_vec()],
+        ("hpke", [shared, info]) => {
+            let (key, nonce) = key_and_nonce(&fixed(shared), &bytes(info));
+            vec![key.to_vec(), nonce.to_vec()]
+        }
+        _ => panic!("no such call"),
+    })
+}
+
+fn written(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::from("-");
+    }
+    let mut text = String::new();
+    for byte in bytes {
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
+}
+
+fn bytes(text: &str) -> Vec<u8> {
+    if text == "-" {
+        return Vec::new();
+    }
+    text.as_bytes().chunks_exact(2).map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()).collect()
+}
+
+fn fixed<const LENGTH: usize>(text: &str) -> [u8; LENGTH] {
+    bytes(text).try_into().unwrap()
+}
