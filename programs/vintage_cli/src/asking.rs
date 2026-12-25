@@ -37,8 +37,11 @@ fn terminal() -> Result<File, Failure> {
     let terminal = OpenOptions::new().read(true).write(true).open("/dev/tty");
     let terminal = terminal.map_err(|error| refused(format!("a passphrase is typed at a terminal, and there is none: {error}")))?;
     let mut settings = [0; SETTINGS_BYTES];
-    let answer = linux::ioctl_tcgets(terminal.as_raw_fd().cast_unsigned(), TCGETS, &mut settings);
-    if answer != 0 || settings[LOCAL_FLAGS] & ECHO != 0 {
+    let file = terminal.as_raw_fd();
+    let hides = file >= 0
+        && linux::ioctl_tcgets(file.cast_unsigned(), TCGETS, &mut settings) == 0
+        && settings[LOCAL_FLAGS] & ECHO == 0;
+    if !hides {
         return Err(refused("the terminal would show the passphrase. Run `vintage.sh`, which hides it, with the same options"));
     }
     Ok(terminal)

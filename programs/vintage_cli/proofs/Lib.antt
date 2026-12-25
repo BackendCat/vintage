@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Rattle.vintage_cli.crate.needs use input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form-goal
+from RattleSpecs.SystemCalls use no_entries, next_entry
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+pub input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form {𝓁} :
+    input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form-goal {𝓁}
+input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form known = next_entry (next_entry no_entries)

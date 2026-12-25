@@ -1,5 +1,6 @@
 """How the program behaves: its options, its statuses, where the output goes, and what is left when something goes wrong."""
 
+import calendar
 import os
 import resource
 import signal
@@ -87,6 +88,8 @@ check("a public key in a file of secret ones", (status, "line 3: this is a publi
 made, public = new_key("made.txt")
 check("a new file of keys is for its owner alone", stat.S_IMODE(made.stat().st_mode), 0o600)
 text = made.read_text().split("\n")
+age_in_seconds = time.time() - calendar.timegm(time.strptime(text[0], "# created: %Y-%m-%dT%H:%M:%SZ"))
+check("a new file of keys says when it was made", -2 < age_in_seconds < 60, True)
 check("a new file of keys has the lines of age-keygen", [text[0][:12], text[1], text[2][:16], text[3:]],
       ["# created: 2", f"# public key: {public}", "AGE-SECRET-KEY-1", [""]])
 check("the public key of a file", vintage("keygen", "-y", made)[:2], (0, f"{public}\n".encode()))

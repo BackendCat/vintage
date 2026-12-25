@@ -80,7 +80,7 @@ pub fn named(path: &Path) -> Option<&Path> {
     if path == Path::new("-") { None } else { Some(path) }
 }
 
-fn lines(text: &[u8], path: Option<&Path>, read: fn(&[u8]) -> Result<[u8; 32], String>) -> Result<Vec<[u8; 32]>, Failure> {
+fn lines(text: &[u8], path: Option<&Path>, read: impl Fn(&[u8]) -> Result<[u8; 32], String>) -> Result<Vec<[u8; 32]>, Failure> {
     let name = path.map_or("the standard input".to_string(), shown);
     let mut keys = Vec::new();
     for (index, line) in text.split(|&byte| byte == b'\n').enumerate() {
@@ -88,7 +88,8 @@ fn lines(text: &[u8], path: Option<&Path>, read: fn(&[u8]) -> Result<[u8; 32], S
         if line.is_empty() || line[0] == b'#' {
             continue;
         }
-        keys.push(read(line).map_err(|why| refused(format!("{name}, line {}: {}", index + 1, clean(&why))))?);
+        let number = index.saturating_add(1);
+        keys.push(read(line).map_err(|why| refused(format!("{name}, line {number}: {}", clean(&why))))?);
     }
     if keys.is_empty() {
         return Err(refused(format!("{name}: there is no key in it")));

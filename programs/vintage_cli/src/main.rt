@@ -1,5 +1,8 @@
 //! Encrypts and decrypts files, and makes the keys for that.
 
+#![dialect(Rust)]
+#![never_panics]
+
 mod arguments;
 mod asking;
 mod failure;
@@ -17,7 +20,7 @@ use key_files::{identities, public_text, recipient, recipients, secret_text, sec
 use output::{Output, write_new};
 use randomness::random_key;
 use std::env;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::os::linux;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -272,7 +275,7 @@ fn warn_of_quantum_computers() {
 fn new_key(output: Option<PathBuf>) -> Result<(), Failure> {
     let secret = random_key().map_err(|_| refused("the system gives no random bytes"))?;
     let public = public_text(&Secret::new(secret).public());
-    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_err(|_| refused("the clock is before 1970"))?;
+    let now = SystemTime::UNIX_EPOCH.try_elapsed().map_err(|error| refused(format!("the time can't be read: {error}")))?;
     let text = format!("# created: {}\n# public key: {public}\n{}\n", date(now.as_secs()), secret_text(&secret));
     let shows_all = output.is_none() && io::stdout().is_terminal();
     match output {
@@ -280,7 +283,7 @@ fn new_key(output: Option<PathBuf>) -> Result<(), Failure> {
         None => print(&text)?,
     }
     if !shows_all {
-        eprintln!("Public key: {public}");
+        let _ = writeln!(io::stderr(), "Public key: {public}");
     }
     Ok(())
 }
@@ -317,7 +320,7 @@ fn date(seconds: u64) -> String {
         days -= if is_leap(year) { 366 } else { 365 };
         year += 1;
     }
-    let mut month = 1;
+    let mut month = 1_u64;
     for length in [31, if is_leap(year) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30] {
         if days < length {
             break;

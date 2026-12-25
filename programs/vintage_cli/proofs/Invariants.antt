@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ◌+◌, ◌/◌, ◌≤◌
+from Rattle.vintage_cli.crate.given use date-given
+from native.List use length
+
+abbrev pub date {𝓁} : date-given {𝓁, _}
+date = record {
+  loop-days = λ now. now.year + now.days ≤ 1970 + now.args.seconds / 86400;
+  loop-length = λ now.
+      (now.month + length now.length-iterator ≤ 12) × (now.year + now.days ≤ 1970 + now.args.seconds / 86400);
+}

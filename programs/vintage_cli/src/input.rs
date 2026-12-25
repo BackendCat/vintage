@@ -34,13 +34,17 @@ impl Stop {
     /// Waits until the file can be read. It fails if a signal came first.
     fn wait_for(&self, file: u32) -> Result<(), Failure> {
         let Some(signals) = &self.signals else { return Ok(()) };
-        let mut entries = [0; 16];
-        entries[..4].copy_from_slice(&(signals.as_fd().as_raw_fd().cast_unsigned()).to_le_bytes());
-        entries[4] = READABLE;
-        entries[8..12].copy_from_slice(&file.to_le_bytes());
-        entries[12] = READABLE;
         const FOREVER: u32 = u32::MAX;
-        while linux::poll(&mut entries, 2, FOREVER) == INTERRUPTED {}
+        let [a, b, c, d] = signals.as_fd().as_raw_fd().to_le_bytes();
+        let [e, f, g, h] = file.to_le_bytes();
+        let mut entries;
+        loop {
+            // Four bytes for the file, two for what is asked and two for the answer.
+            entries = [a, b, c, d, READABLE, 0, 0, 0, e, f, g, h, READABLE, 0, 0, 0];
+            if linux::poll(&mut entries, 2, FOREVER) != INTERRUPTED {
+                break;
+            }
+        }
         if entries[6] == 0 { Ok(()) } else { Err(refused("it was interrupted")) }
     }
 }
