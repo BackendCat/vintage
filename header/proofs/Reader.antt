@@ -1,0 +1,143 @@
+-- Each part is read as the definitions write it, and as nothing else.
+from RattleGenerated.Prelude use ThisTarget
+mod Reader ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.header.crate.needs use
+    arguments-loop-rest-preserved-goal, arguments-returns-clause-complete-goal,
+    arguments-returns-then-is_empty-clause-complete-goal, body-loop-rest-preserved-goal,
+    body-returns-else-first_line-goal, body-returns-goal, body-returns-then-len-gt64-goal,
+    first_word-returns-clause-longest-goal, first_word-returns-clause-parts-goal
+from Rattle.header.specs use
+    AreArguments, AreBytes, ArePrintable, BeginsOutside, HasNoEnd, IsSplit, Reads, joined, spaced, to_base64, version, wrapped,
+    written
+from Rattle.header.specs.Lemmas.Reading use
+    AreArgumentsSoFar, IsBodySoFar, all_found, arguments_go_on, base64_no_end, body_breaks, body_ends, body_goes_on, body_is_cut, no_word
+from Rattle.header.types use Broken, Cut
+from RattleGenerated.Prelude use Err, Ok, false, true
+from RattleOwnership.References use RefValue
+from native.List use drop, drop_of_length-le, get_elem?, length, length-append, take, take-append-drop, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub first_line_is : (text : List ℕ) (result : Option (RefValue (List ℕ) × RefValue (List ℕ))) (it : RefValue (List ℕ) × RefValue (List ℕ))
+    → IsSplit text result → result ≡ some it → HasNoEnd it.0.now × (text ≡ it.0.now ++ 10 ∷ it.1.now)
+first_line_is text result it split is = subst (IsSplit text) is split
+
+-- ---- Arguments
+
+pub first_word-returns-clause-parts {𝓁} : first_word-returns-clause-parts-goal {𝓁}
+first_word-returns-clause-parts known =
+    let text = known.args.text.now in
+    let at = known.loop-len.len in
+    let front : known.split_at.result.0.now ≡ take at text = grind only (known.split_at.ensures.front) in
+    let behind : known.split_at.result.1.now ≡ drop at text = grind only (known.split_at.ensures.rest) in
+    sym (take-append-drop at text) ∙ sym (λ i. front i ++ behind i)
+
+pub first_word-returns-clause-longest {𝓁} : first_word-returns-clause-longest-goal {𝓁}
+first_word-returns-clause-longest known =
+    let text = known.args.text.now in
+    let at = known.loop-len.len in
+    let behind : known.split_at.result.1.now ≡ drop at text = grind only (known.split_at.ensures.rest) in
+    elim known.not-then-len-len.branch [
+      | inl way ↦
+        subst BeginsOutside (sym (behind ∙ drop_of_length-le text (grind only (known.len.ensures.value, way.if-len-len.is)))) tt
+      | inr way ↦
+        subst BeginsOutside (sym (behind ∙ drop_next text at way.element-text.is))
+          (λ inside. absurd (cc only (way.is_printable.ensures.value.1 inside, way.if-is_printable.is))) ]
+
+pub arguments-returns-then-is_empty-clause-complete {𝓁} : arguments-returns-then-is_empty-clause-complete-goal {𝓁}
+arguments-returns-then-is_empty-clause-complete known all not_none are is =
+    let word = known.first_word-word.result in
+    let empty : word.0.now ≡ [] = grind only (known.is_empty.ensures.value, known.if-is_empty.is) in
+    let split : known.loop-rest.rest.now ≡ 32 ∷ word.1.now =
+      grind only (known.split_first.ensures.value, known.in-Some.is, known.if-split_first-eq32.is)
+      ∙ ap (λ l. 32 ∷ l) (known.first_word-word.ensures.parts ∙ ap (λ l. l ++ word.1.now) empty) in
+    absurd (no_word known.args.line.now known.loop-rest.found known.loop-rest.rest.now word.1.now known.loop-rest.invariant split
+      known.first_word-word.ensures.longest all are is)
+
+pub arguments-loop-rest-preserved {𝓁} : arguments-loop-rest-preserved-goal {𝓁}
+arguments-loop-rest-preserved known =
+    let word = known.first_word-word.result in
+    let some : word.0.now ≢ [] = λ empty. absurd (grind only (known.is_empty.ensures.value, known.if-is_empty.is, empty)) in
+    let split : known.loop-rest.rest.now ≡ 32 ∷ word.0.now ++ word.1.now =
+      grind only (known.split_first.ensures.value, known.in-Some.is, known.if-split_first-eq32.is)
+      ∙ ap (λ l. 32 ∷ l) known.first_word-word.ensures.parts in
+    let copied : known.to_vec.result ≡ word.0.now = grind only (with_lists, known.to_vec.ensures.value) in
+    let pushed : known.borrow-push.new ≡ known.loop-rest.found ++ [ word.0.now ] =
+      known.push.ensures.value ∙ ap (λ w. known.loop-rest.found ++ [ w ]) copied in
+    subst (λ found. AreArgumentsSoFar known.args.line.now found word.1.now) (sym pushed)
+      (arguments_go_on known.args.line.now known.loop-rest.found known.loop-rest.rest.now word.0.now word.1.now
+        known.loop-rest.invariant split some known.first_word-word.ensures.printable known.first_word-word.ensures.longest)
+
+pub arguments-returns-clause-complete {𝓁} : arguments-returns-clause-complete-goal {𝓁}
+arguments-returns-clause-complete known all not_none are is =
+    let rest = known.loop-rest.rest.now in
+    let no_space : (behind : List ℕ) → rest ≢ 32 ∷ behind = λ behind same.
+      elim known.not-in-Some.branch [
+        | inl way ↦ absurd (grind only (known.split_first.ensures.value, way.in-None.is, same))
+        | inr way ↦ way.if-split_first-eq32.is (grind only (known.split_first.ensures.value, way.in-Some.is, same)) ] in
+    let end = all_found known.args.line.now known.loop-rest.found rest known.loop-rest.invariant no_space all are is in
+    elim known.after-if-is_empty.branch [
+      | inl way ↦ way.value-is ∙ ap some (sym end.0)
+      | inr way ↦ absurd (elim way.not-then-is_empty.branch [
+          | inl way ↦ grind only (known.is_empty-2.ensures.value, way.if-is_empty-2.is, end.1)
+          | inr way ↦ not_none (end.0 ∙ grind only (way.is_empty-then-is_empty.ensures.value, way.if-not-is_empty.is)) ]) ]
+
+-- ---- Bodies
+
+pub body-returns-else-first_line {𝓁} : body-returns-else-first_line-goal {𝓁}
+body-returns-else-first_line known other rest is =
+    body_is_cut known.args.text.now known.loop-rest.symbols known.loop-rest.rest.now known.loop-rest.invariant
+      (grind only (known.first_line-line.ensures.value, known.in-None.is)) (to_base64 other) rest (base64_no_end other)
+
+pub body-returns-then-len-gt64 {𝓁} : body-returns-then-len-gt64-goal {𝓁}
+body-returns-then-len-gt64 known other more rest is =
+    let split = known.first_line-line.ensures.value in
+    let line = first_line_is known.loop-rest.rest.now known.first_line-line.result known.in-Some.field-0 split known.in-Some.is in
+    body_breaks known.args.text.now known.loop-rest.symbols known.loop-rest.rest.now known.in-Some.field-0.0.now
+      known.in-Some.field-0.1.now known.loop-rest.invariant line.1 line.0 (grind only (known.len.ensures.value, known.if-len-gt64.is))
+      (to_base64 other) more rest (base64_no_end other)
+
+pub body-loop-rest-preserved {𝓁} : body-loop-rest-preserved-goal {𝓁}
+body-loop-rest-preserved known =
+    let split = known.first_line-line.ensures.value in
+    let line = first_line_is known.loop-rest.rest.now known.first_line-line.result known.in-Some.field-0 split known.in-Some.is in
+    let full : length known.in-Some.field-0.0.now ≡ 64 =
+      omega only (known.len.ensures.value, known.if-len-gt64.is, known.len-2.ensures.value, known.if-len-lt64.is) in
+    let pushed : known.borrow-extend_from_slice.new ≡ known.loop-rest.symbols ++ known.in-Some.field-0.0.now =
+      grind only (with_lists, known.extend_from_slice.ensures.value) in
+    subst (λ symbols. IsBodySoFar known.args.text.now symbols known.in-Some.field-0.1.now) (sym pushed)
+      (body_goes_on known.args.text.now known.loop-rest.symbols known.loop-rest.rest.now known.in-Some.field-0.0.now
+        known.in-Some.field-0.1.now known.loop-rest.invariant line.1 line.0 full)
+
+pub body-returns {𝓁} : body-returns-goal {𝓁}
+body-returns known =
+    let text = known.args.text.now in
+    let front = known.in-Some.field-0.0.now in
+    let after = known.in-Some.field-0.1.now in
+    let line = first_line_is known.loop-rest.rest.now known.first_line-line.result known.in-Some.field-0
+      known.first_line-line.ensures.value known.in-Some.is in
+    let pushed : known.borrow-extend_from_slice.new ≡ known.loop-rest.symbols ++ front =
+      grind only (with_lists, known.extend_from_slice.ensures.value) in
+    let read : known.deref.result.now ≡ known.loop-rest.symbols ++ front = grind only (known.deref.ensures.value) ∙ pushed in
+    let ends = body_ends text known.loop-rest.symbols known.loop-rest.rest.now front after known.loop-rest.invariant line.1 line.0
+      (grind only (known.len-2.ensures.value, known.if-len-lt64.is)) in
+    let complete = known.from_base64.ensures.complete in
+    elim known.match-from_base64.branch [
+      | inl way ↦
+        let bytes = way.in-Some-from_base64.field-0 in
+        let found = known.from_base64.ensures.read bytes way.in-Some-from_base64.is in
+        subst (Reads AreBytes (λ bytes. wrapped (to_base64 bytes)) text) (sym way.value-is)
+          (found.0, ends.0 ∙ ap (λ l. wrapped l ++ after) (sym read ∙ found.1),
+           λ other more rest are is.
+             let same = ends.1 (to_base64 other) more rest (base64_no_end other) is in
+             (cc only (complete other are (read ∙ sym same.0), way.in-Some-from_base64.is), same.1))
+      | inr way ↦
+        subst (Reads AreBytes (λ bytes. wrapped (to_base64 bytes)) text) (sym way.value-is)
+          (λ other more rest are is.
+            let same = ends.1 (to_base64 other) more rest (base64_no_end other) is in
+            absurd (cc only (complete other are (read ∙ sym same.0), way.in-None-from_base64.is))) ]

@@ -1,0 +1,256 @@
+-- Lines, words and what a text can begin with.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.header.specs use
+    AreArguments, ArePrintable, BeginsOutside, HasNoEnd, IsSplit, lines, spaced, wrapped
+from Rattle.matrix_encoding.specs use symbol, to_base64
+from Rattle.matrix_encoding.specs.Lemmas.Base64 use to_base64-group, to_base64-nil, to_base64-one, to_base64-two
+from native.List use
+    drop, drop_left, length, length-append, length-drop, length-take_of_le, take, take-append-drop, take_left
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lines
+
+pub no_end-append : (a b : List ℕ) → HasNoEnd a → HasNoEnd b → HasNoEnd (a ++ b)
+no_end-append [] b _ in_b = in_b
+no_end-append (x ∷ a) b in_a in_b = (in_a.0, no_end-append a b in_a.1 in_b)
+
+pub no_end-take : (n : ℕ) (a : List ℕ) → HasNoEnd a → HasNoEnd (take n a)
+no_end-take zero a _ = tt
+no_end-take (suc n) [] _ = tt
+no_end-take (suc n) (x ∷ a) in_a = (in_a.0, no_end-take n a in_a.1)
+
+pub no_end-drop : (n : ℕ) (a : List ℕ) → HasNoEnd a → HasNoEnd (drop n a)
+no_end-drop zero a in_a = in_a
+no_end-drop (suc n) [] _ = tt
+no_end-drop (suc n) (x ∷ a) in_a = no_end-drop n a in_a.1
+
+-- A text has one first line.
+pub same_line : (a b behind_a behind_b : List ℕ)
+    → HasNoEnd a → HasNoEnd b → a ++ 10 ∷ behind_a ≡ b ++ 10 ∷ behind_b → (a ≡ b) × (behind_a ≡ behind_b)
+same_line [] [] r s _ _ same = (refl, cc)
+same_line [] (y ∷ b) r s _ in_b same = absurd (in_b.0 (cc only same))
+same_line (x ∷ a) [] r s in_a _ same = absurd (in_a.0 (cc only same))
+same_line (x ∷ a) (y ∷ b) r s in_a in_b same =
+    let rest : a ++ 10 ∷ r ≡ b ++ 10 ∷ s = cc only same in
+    let first : x ≡ y = cc only same in
+    let ih = same_line a b r s in_a.1 in_b.1 rest in
+    ((λ i. first i ∷ ih.0 i), ih.1)
+
+pub no_line : (a b behind : List ℕ) → HasNoEnd a → a ≢ b ++ 10 ∷ behind
+no_line [] [] r _ same = absurd cc
+no_line [] (y ∷ b) r _ same = absurd cc
+no_line (x ∷ a) [] r in_a same = in_a.0 (cc only same)
+no_line (x ∷ a) (y ∷ b) r in_a same = no_line a b r in_a.1 (cc only same)
+
+-- ---- Base64 has no line feed
+
+symbol_no_end : (value : ℕ) → symbol value ≢ 10
+symbol_no_end value = grind
+
+pub base64_no_end : (bytes : List ℕ) → HasNoEnd (to_base64 bytes)
+base64_no_end [] = subst HasNoEnd (sym to_base64-nil) tt
+base64_no_end (a ∷ []) =
+    subst HasNoEnd (sym (to_base64-one a)) (symbol_no_end (a / 4), (symbol_no_end (a % 4 * 16), tt))
+base64_no_end (a ∷ b ∷ []) =
+    subst HasNoEnd (sym (to_base64-two a b))
+      (symbol_no_end (a / 4), (symbol_no_end (a % 4 * 16 + b / 16), (symbol_no_end (b % 16 * 4), tt)))
+base64_no_end (a ∷ b ∷ c ∷ rest) =
+    subst HasNoEnd (sym (to_base64-group a b c rest))
+      (symbol_no_end (a / 4), (symbol_no_end (a % 4 * 16 + b / 16),
+        (symbol_no_end (b % 16 * 4 + c / 64), (symbol_no_end (c % 64), base64_no_end rest))))
+
+-- ---- A body in its lines
+
+pub wrapped-short : (text : List ℕ) → length text < 64 → wrapped text ≡ text ++ [ 10 ]
+unfolding wrapped
+wrapped-short text short = let none : length text / 64 ≡ 0 = omega in ap (λ n. lines n text) none
+
+pub wrapped-long : (text : List ℕ) → 64 ≤ length text → wrapped text ≡ take 64 text ++ 10 ∷ wrapped (drop 64 text)
+unfolding wrapped
+wrapped-long text long =
+    let more : length text / 64 ≡ suc (length (drop 64 text) / 64) = omega (length-drop 64 text) in
+    ap (λ n. lines n text) more
+
+pub wrapped-line : (line text : List ℕ) → length line ≡ 64 → wrapped (line ++ text) ≡ line ++ 10 ∷ wrapped text
+wrapped-line line text full =
+    wrapped-long (line ++ text) (omega (length-append line text, full))
+    ∙ ap (λ n. take n (line ++ text) ++ 10 ∷ wrapped (drop n (line ++ text))) (sym full)
+    ∙ (λ i. take_left line text i ++ 10 ∷ wrapped (drop_left line text i))
+
+-- `symbols` are those of the lines read so far, and `rest` stands behind them.
+abbrev pub IsBodySoFar : (text symbols rest : List ℕ) → Type 0
+IsBodySoFar text symbols rest =
+    ((tail behind : List ℕ) → rest ≡ wrapped tail ++ behind → text ≡ wrapped (symbols ++ tail) ++ behind)
+    × ((all more behind : List ℕ) → HasNoEnd all → text ++ more ≡ wrapped all ++ behind
+      → (tail : List ℕ) × (all ≡ symbols ++ tail) × HasNoEnd tail × (rest ++ more ≡ wrapped tail ++ behind))
+
+pub body_starts : (text : List ℕ) → IsBodySoFar text [] text
+body_starts text = ((λ tail behind is. is), λ all more behind none is. (all, refl, none, is))
+
+-- The front of `rest`, if it is a line, and the front of what `tail` is wrapped to.
+two_fronts : (line after more tail behind : List ℕ) → HasNoEnd line → HasNoEnd tail
+    → (line ++ 10 ∷ after) ++ more ≡ wrapped tail ++ behind
+    → ((length tail < 64) × (line ≡ tail) × (after ++ more ≡ behind))
+      ⊎ ((64 ≤ length tail) × (line ≡ take 64 tail) × (after ++ more ≡ wrapped (drop 64 tail) ++ behind))
+two_fronts line after more tail behind in_line in_tail same =
+    let cases : (length tail < 64) ⊎ (64 ≤ length tail) = omega in
+    let flat = sym (append_assoc line (10 ∷ after) more) ∙ same in
+    elim cases [
+      | inl short ↦
+        let one = same_line line tail (after ++ more) behind in_line in_tail
+          (flat ∙ ap (λ l. l ++ behind) (wrapped-short tail short) ∙ append_assoc tail [ 10 ] behind) in
+        inl (short, one.0, one.1)
+      | inr long ↦
+        let one = same_line line (take 64 tail) (after ++ more) (wrapped (drop 64 tail) ++ behind) in_line (no_end-take 64 tail in_tail)
+          (flat ∙ ap (λ l. l ++ behind) (wrapped-long tail long) ∙ append_assoc (take 64 tail) _ behind) in
+        inr (long, one.0, one.1) ]
+
+pub body_goes_on : (text symbols rest line after : List ℕ)
+    → IsBodySoFar text symbols rest → rest ≡ line ++ 10 ∷ after → HasNoEnd line → length line ≡ 64
+    → IsBodySoFar text (symbols ++ line) after
+body_goes_on text symbols rest line after so_far split in_line full =
+    ((λ tail behind is.
+        so_far.0 (line ++ tail) behind
+          (split ∙ ap (λ l. line ++ 10 ∷ l) is ∙ sym (append_assoc line _ behind) ∙ ap (λ l. l ++ behind) (sym (wrapped-line line tail full)))
+        ∙ ap (λ l. wrapped l ++ behind) (sym (append_assoc symbols line tail))),
+     λ all more behind none is.
+        let before = so_far.1 all more behind none is in
+        elim (two_fronts line after more before.0 behind in_line before.2 (ap (λ l. l ++ more) (sym split) ∙ before.3)) [
+          | inl short ↦ absurd (omega (short.0, ap length short.1, full))
+          | inr long ↦
+            (drop 64 before.0,
+              before.1 ∙ ap (λ l. symbols ++ l) (sym (take-append-drop 64 before.0) ∙ ap (λ l. l ++ drop 64 before.0) (sym long.1))
+              ∙ sym (append_assoc symbols line _),
+              no_end-drop 64 before.0 before.2, long.2) ])
+
+pub body_ends : (text symbols rest line after : List ℕ)
+    → IsBodySoFar text symbols rest → rest ≡ line ++ 10 ∷ after → HasNoEnd line → length line < 64
+    → (text ≡ wrapped (symbols ++ line) ++ after)
+      × ((all more behind : List ℕ) → HasNoEnd all → text ++ more ≡ wrapped all ++ behind
+        → (all ≡ symbols ++ line) × (behind ≡ after ++ more))
+body_ends text symbols rest line after so_far split in_line short =
+    (so_far.0 line after (split ∙ sym (append_assoc line [ 10 ] after) ∙ ap (λ l. l ++ after) (sym (wrapped-short line short))),
+     λ all more behind none is.
+        let before = so_far.1 all more behind none is in
+        elim (two_fronts line after more before.0 behind in_line before.2 (ap (λ l. l ++ more) (sym split) ∙ before.3)) [
+          | inl last ↦ (before.1 ∙ ap (λ l. symbols ++ l) (sym last.1), sym last.2)
+          | inr long ↦ absurd (omega (long.0, ap length long.1, length-take_of_le 64 before.0 long.0, short)) ])
+
+pub body_breaks : (text symbols rest line after : List ℕ)
+    → IsBodySoFar text symbols rest → rest ≡ line ++ 10 ∷ after → HasNoEnd line → 64 < length line
+    → (all more behind : List ℕ) → HasNoEnd all → text ++ more ≢ wrapped all ++ behind
+body_breaks text symbols rest line after so_far split in_line long all more behind none is =
+    let before = so_far.1 all more behind none is in
+    elim (two_fronts line after more before.0 behind in_line before.2 (ap (λ l. l ++ more) (sym split) ∙ before.3)) [
+      | inl last ↦ omega (last.0, ap length last.1, long)
+      | inr more ↦ omega (more.0, ap length more.1, length-take_of_le 64 before.0 more.0, long) ]
+
+wrapped_has_line : (text behind : List ℕ) → (line after : List ℕ) × (wrapped text ++ behind ≡ line ++ 10 ∷ after)
+wrapped_has_line text behind =
+    let cases : (length text < 64) ⊎ (64 ≤ length text) = omega in
+    elim cases [
+      | inl short ↦ (text, behind, ap (λ l. l ++ behind) (wrapped-short text short) ∙ append_assoc text [ 10 ] behind)
+      | inr long ↦ (take 64 text, wrapped (drop 64 text) ++ behind,
+          ap (λ l. l ++ behind) (wrapped-long text long) ∙ append_assoc (take 64 text) _ behind) ]
+
+pub body_is_cut : (text symbols rest : List ℕ) → IsBodySoFar text symbols rest → HasNoEnd rest
+    → (all behind : List ℕ) → HasNoEnd all → text ≢ wrapped all ++ behind
+body_is_cut text symbols rest so_far in_rest all behind none is =
+    let before = so_far.1 all [] behind none (append-nil text ∙ is) in
+    let front = wrapped_has_line before.0 behind in
+    no_line rest front.0 front.1 in_rest (sym (append-nil rest) ∙ before.3 ∙ front.2)
+
+-- ---- Arguments
+
+pub printable_no_end : (word : List ℕ) → ArePrintable word → HasNoEnd word
+printable_no_end [] _ = tt
+printable_no_end (x ∷ word) is = ((λ same. omega (is.0, same)), printable_no_end word is.2)
+
+pub spaced_no_end : (arguments : List (List ℕ)) → AreArguments arguments → HasNoEnd (spaced arguments)
+spaced_no_end [] _ = tt
+spaced_no_end (word ∷ rest) are =
+    ((λ same. omega same), no_end-append word (spaced rest) (printable_no_end word are.1) (spaced_no_end rest are.2))
+
+pub spaced-append : (a b : List (List ℕ)) → spaced (a ++ b) ≡ spaced a ++ spaced b
+spaced-append [] b = refl
+spaced-append (word ∷ a) b =
+    ap (λ l. 32 ∷ word ++ l) (spaced-append a b) ∙ ap (λ l. 32 ∷ l) (sym (append_assoc word (spaced a) (spaced b)))
+
+pub arguments-append : (a b : List (List ℕ)) → AreArguments a → AreArguments b → AreArguments (a ++ b)
+arguments-append [] b _ in_b = in_b
+arguments-append (word ∷ a) b in_a in_b = (in_a.0, in_a.1, arguments-append a b in_a.2 in_b)
+
+spaced_begins_outside : (arguments : List (List ℕ)) → BeginsOutside (spaced arguments)
+spaced_begins_outside [] = tt
+spaced_begins_outside (word ∷ rest) = λ inside. omega inside.0
+
+-- A text has one longest word in front.
+same_word : (a b behind_a behind_b : List ℕ)
+    → ArePrintable a → ArePrintable b → BeginsOutside behind_a → BeginsOutside behind_b
+    → a ++ behind_a ≡ b ++ behind_b → (a ≡ b) × (behind_a ≡ behind_b)
+same_word [] [] r s _ _ _ _ same = (refl, same)
+same_word [] (y ∷ b) [] s _ _ _ _ same = absurd cc
+same_word [] (y ∷ b) (x ∷ r) s _ in_b out _ same =
+    let first : x ≡ y = cc only same in absurd (out (omega (first, in_b.0), omega (first, in_b.1)))
+same_word (x ∷ a) [] r [] _ _ _ _ same = absurd cc
+same_word (x ∷ a) [] r (y ∷ s) in_a _ _ out same =
+    let first : x ≡ y = cc only same in absurd (out (omega (first, in_a.0), omega (first, in_a.1)))
+same_word (x ∷ a) (y ∷ b) r s in_a in_b out_r out_s same =
+    let rest : a ++ r ≡ b ++ s = cc only same in
+    let first : x ≡ y = cc only same in
+    let ih = same_word a b r s in_a.2 in_b.2 out_r out_s rest in
+    ((λ i. first i ∷ ih.0 i), ih.1)
+
+-- What is left, `rest`, holds the arguments behind those found so far.
+abbrev pub AreArgumentsSoFar : (line : List ℕ) (found : List (List ℕ)) (rest : List ℕ) → Type 0
+AreArgumentsSoFar line found rest =
+    AreArguments found × (line ≡ spaced found ++ rest)
+    × ((all : List (List ℕ)) → AreArguments all → line ≡ spaced all
+      → (more : List (List ℕ)) × (all ≡ found ++ more) × AreArguments more × (rest ≡ spaced more))
+
+pub arguments_start : (line : List ℕ) → AreArgumentsSoFar line [] line
+arguments_start line = (tt, refl, λ all are is. (all, refl, are, is))
+
+pub arguments_go_on : (line : List ℕ) (found : List (List ℕ)) (rest word behind : List ℕ)
+    → AreArgumentsSoFar line found rest → rest ≡ 32 ∷ word ++ behind
+    → word ≢ [] → ArePrintable word → BeginsOutside behind
+    → AreArgumentsSoFar line (found ++ [ word ]) behind
+arguments_go_on line found rest word behind so_far split some printable outside =
+    (arguments-append found [ word ] so_far.0 (some, printable, tt),
+     so_far.1 ∙ ap (λ l. spaced found ++ l) (split ∙ ap (λ l. 32 ∷ l ++ behind) (sym (append-nil word)))
+     ∙ sym (append_assoc (spaced found) (spaced [ word ]) behind) ∙ ap (λ l. l ++ behind) (sym (spaced-append found [ word ])),
+     λ all are is. next all (so_far.2 all are is))
+  where
+    next : (all : List (List ℕ))
+        → ((more : List (List ℕ)) × (all ≡ found ++ more) × AreArguments more × (rest ≡ spaced more))
+        → (more : List (List ℕ)) × (all ≡ (found ++ [ word ]) ++ more) × AreArguments more × (behind ≡ spaced more)
+    next all ([], whole, are, is) = absurd (let same = sym split ∙ is in cc only same)
+    next all (first ∷ more, whole, are, is) =
+        let one = same_word word first behind (spaced more) printable are.1 outside (spaced_begins_outside more)
+          (let same = sym split ∙ is in cc only same) in
+        (more, whole ∙ ap (λ w. found ++ w ∷ more) (sym one.0) ∙ sym (append_assoc found [ word ] more), are.2, one.1)
+
+pub no_word : (line : List ℕ) (found : List (List ℕ)) (rest behind : List ℕ)
+    → AreArgumentsSoFar line found rest → rest ≡ 32 ∷ behind → BeginsOutside behind
+    → (all : List (List ℕ)) → AreArguments all → line ≢ spaced all
+no_word line found rest behind so_far split outside all are is = go (so_far.2 all are is)
+  where
+    go : ((more : List (List ℕ)) × (all ≡ found ++ more) × AreArguments more × (rest ≡ spaced more)) → ⊥
+    go ([], _, _, is) = absurd (cc only (split, is))
+    go (([] ∷ more), _, are, _) = are.0 refl
+    go (((x ∷ word) ∷ more), _, are, is) =
+        let first : behind ≡ x ∷ word ++ spaced more = cc only (sym split ∙ is) in
+        subst BeginsOutside first outside (are.1.0, are.1.1)
+
+-- All are found when nothing is left that begins with a space.
+pub all_found : (line : List ℕ) (found : List (List ℕ)) (rest : List ℕ)
+    → AreArgumentsSoFar line found rest → ((behind : List ℕ) → rest ≢ 32 ∷ behind)
+    → (all : List (List ℕ)) → AreArguments all → line ≡ spaced all → (all ≡ found) × (rest ≡ [])
+all_found line found rest so_far no_space all are is = go (so_far.2 all are is)
+  where
+    go : ((more : List (List ℕ)) × (all ≡ found ++ more) × AreArguments more × (rest ≡ spaced more)) → (all ≡ found) × (rest ≡ [])
+    go ([], same, _, is) = (same ∙ append-nil found, is)
+    go ((word ∷ more), _, _, is) = absurd (no_space (word ++ spaced more) is)

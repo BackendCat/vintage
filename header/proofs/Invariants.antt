@@ -1,0 +1,53 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌≤◌
+from Rattle.header.crate.given use
+    arguments-given, body-given, first_line-given, first_word-given, head-given, push_stanza-given, read-given
+from Rattle.header.specs use ArePrintable, HasNoEnd, joined, spaced, wrapped, written
+from Rattle.header.specs.Lemmas.Headers use AreStanzasSoFar
+from Rattle.header.specs.Lemmas.Reading use AreArgumentsSoFar, IsBodySoFar
+from native.List use length, take
+from std.List use map, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub head {𝓁} : head-given {𝓁, _}
+head = record {
+  loop-stanza = λ now. now.text ++ joined (map written now.stanza-iterator) ≡ now.text-initial ++ joined (map written now.stanzas.now);
+}
+
+abbrev pub push_stanza {𝓁} : push_stanza-given {𝓁, _}
+push_stanza = record {
+  loop-argument = λ now. now.text.old ++ spaced now.argument-iterator ≡ now.text-initial.old ++ spaced now.stanza.now.arguments;
+  loop-rest = λ now. now.text.old ++ wrapped now.rest.now ≡ now.text-initial.old ++ wrapped now.symbols;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub read {𝓁} : read-given {𝓁, _}
+read = record {
+  loop-rest = λ now. AreStanzasSoFar now.text.now now.stanzas now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub arguments {𝓁} : arguments-given {𝓁, _}
+arguments = record {
+  loop-rest = λ now. AreArgumentsSoFar now.line.now now.found now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub first_word {𝓁} : first_word-given {𝓁, _}
+first_word = record {
+  loop-len = λ now. (now.len ≤ length now.text.now) × ArePrintable (take now.len now.text.now);
+  loop-len-measure = λ now. length now.text - now.len;
+}
+
+abbrev pub body {𝓁} : body-given {𝓁, _}
+body = record {
+  loop-rest = λ now. IsBodySoFar now.text.now now.symbols now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub first_line {𝓁} : first_line-given {𝓁, _}
+first_line = record {
+  loop-len = λ now. HasNoEnd (take now.len now.text.now);
+  loop-len-measure = λ now. length now.text - now.len;
+}

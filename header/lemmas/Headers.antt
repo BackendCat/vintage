@@ -1,0 +1,184 @@
+-- A text has one header in front, and the reader finds it stanza by stanza.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.header.specs use
+    AreArguments, AreBytes, AreStanzas, HasNoEnd, IsHeader, IsStanza, Reads, joined, spaced, to_base64, version, whole, wrapped,
+    written
+from Rattle.header.specs.Lemmas.Reading use base64_no_end, no_line, same_line, spaced_no_end
+from Rattle.header.types use Broken, Cut, Fault, Header, Stanza
+from RattleGenerated.Prelude use Err
+from native.List use length, length-append
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub all_written : List Stanza → List ℕ
+all_written stanzas = joined (map written stanzas)
+
+pub written-append : (a b : List Stanza) → all_written (a ++ b) ≡ all_written a ++ all_written b
+written-append [] b = refl
+written-append (stanza ∷ a) b =
+    ap (λ l. written stanza ++ l) (written-append a b) ∙ sym (append_assoc (written stanza) (all_written a) (all_written b))
+
+pub stanzas-append : (a b : List Stanza) → AreStanzas a → AreStanzas b → AreStanzas (a ++ b)
+stanzas-append [] b _ in_b = in_b
+stanzas-append (stanza ∷ a) b in_a in_b = (in_a.0, stanzas-append a b in_a.1 in_b)
+
+abbrev pub ending : (code behind : List ℕ) → List ℕ
+ending code behind = 45 ∷ 45 ∷ 45 ∷ 32 ∷ to_base64 code ++ 10 ∷ behind
+
+pub whole_parts : (it : Header) (behind : List ℕ)
+    → whole it ++ behind ≡ version ++ all_written it.stanzas ++ ending it.code behind
+whole_parts it behind = simp append_assoc
+
+-- `rest` stands behind the stanzas read so far.
+abbrev pub AreStanzasSoFar : (text : List ℕ) (stanzas : List Stanza) (rest : List ℕ) → Type 0
+AreStanzasSoFar text stanzas rest =
+    AreStanzas stanzas × (text ≡ version ++ all_written stanzas ++ rest)
+    × ((other : Header) (more behind : List ℕ) → IsHeader other → text ++ more ≡ whole other ++ behind
+      → (left : List Stanza) × (other.stanzas ≡ stanzas ++ left) × AreStanzas left
+        × (rest ++ more ≡ all_written left ++ ending other.code behind))
+
+pub stanzas_start : (text rest : List ℕ) → text ≡ version ++ rest → AreStanzasSoFar text [] rest
+stanzas_start text rest split =
+    (tt, split, λ other more behind is same.
+      (other.stanzas, refl, is.1,
+        cc only (ap (λ l. l ++ more) (sym split) ∙ same ∙ whole_parts other behind)))
+
+-- What the next line, `line`, is in a header that begins like the text.
+abbrev pub IsNextLine : (line after more behind : List ℕ) (other : Header) (stanzas : List Stanza) → Type 0
+IsNextLine line after more behind other stanzas =
+    ((other.stanzas ≡ stanzas) × (line ≡ 45 ∷ 45 ∷ 45 ∷ 32 ∷ to_base64 other.code) × (after ++ more ≡ behind))
+    ⊎ ((next : Stanza) × (left : List Stanza) × (other.stanzas ≡ stanzas ++ next ∷ left) × IsStanza next × AreStanzas left
+      × (line ≡ 45 ∷ 62 ∷ spaced next.arguments)
+      × (after ++ more ≡ wrapped (to_base64 next.body) ++ (all_written left ++ ending other.code behind)))
+
+not_feed : (byte : ℕ) → 10 < byte → byte ≢ 10
+not_feed byte more same = omega
+
+pub next_line : (text : List ℕ) (stanzas : List Stanza) (rest line after : List ℕ) (other : Header) (more behind : List ℕ)
+    → AreStanzasSoFar text stanzas rest → rest ≡ line ++ 10 ∷ after → HasNoEnd line
+    → IsHeader other → text ++ more ≡ whole other ++ behind
+    → IsNextLine line after more behind other stanzas
+next_line text stanzas rest line after other more behind so_far split in_line is same =
+    go (so_far.2 other more behind is same)
+  where
+    flat : line ++ 10 ∷ (after ++ more) ≡ rest ++ more
+    flat = sym (append_assoc line (10 ∷ after) more) ∙ ap (λ l. l ++ more) (sym split)
+    go : ((left : List Stanza) × (other.stanzas ≡ stanzas ++ left) × AreStanzas left
+          × (rest ++ more ≡ all_written left ++ ending other.code behind))
+        → IsNextLine line after more behind other stanzas
+    go ([], all, are, left) =
+        let one = same_line line (45 ∷ 45 ∷ 45 ∷ 32 ∷ to_base64 other.code) (after ++ more) behind in_line
+          (not_feed 45 omega, (not_feed 45 omega, (not_feed 45 omega, (not_feed 32 omega, base64_no_end other.code)))) (flat ∙ left) in
+        inl (all ∙ append-nil stanzas, one.0, one.1)
+    go (next ∷ others, all, are, left) =
+        let one = same_line line (45 ∷ 62 ∷ spaced next.arguments) (after ++ more)
+          (wrapped (to_base64 next.body) ++ (all_written others ++ ending other.code behind)) in_line
+          (not_feed 45 omega, (not_feed 62 omega, spaced_no_end next.arguments are.0.1))
+          (flat ∙ left ∙ simp append_assoc) in
+        inr (next, others, all, are.0, are.1, one.0, one.1)
+
+pub stanzas_go_on : (text : List ℕ) (stanzas : List Stanza) (rest words after : List ℕ) (stanza : Stanza) (behind_body : List ℕ)
+    → AreStanzasSoFar text stanzas rest → rest ≡ (45 ∷ 62 ∷ words) ++ 10 ∷ after → HasNoEnd (45 ∷ 62 ∷ words)
+    → IsStanza stanza
+    → words ≡ spaced stanza.arguments
+    → ((all : List (List ℕ)) → all ≢ [] → AreArguments all → words ≡ spaced all → all ≡ stanza.arguments)
+    → after ≡ wrapped (to_base64 stanza.body) ++ behind_body
+    → ((other more behind : List ℕ) → AreBytes other → after ++ more ≡ wrapped (to_base64 other) ++ behind
+      → (other ≡ stanza.body) × (behind ≡ behind_body ++ more))
+    → AreStanzasSoFar text (stanzas ++ [ stanza ]) behind_body
+stanzas_go_on text stanzas rest words after stanza behind_body so_far split in_line is words_are only_arguments body_is only_body =
+    (stanzas-append stanzas [ stanza ] so_far.0 (is, tt),
+     so_far.1
+     ∙ ap (λ l. version ++ all_written stanzas ++ l)
+       (split ∙ (λ i. 45 ∷ 62 ∷ words_are i ++ 10 ∷ body_is i) ∙ simp append_assoc)
+     ∙ ap (λ l. version ++ l)
+       (sym (append_assoc (all_written stanzas) (all_written [ stanza ]) behind_body)
+        ∙ ap (λ l. l ++ behind_body) (sym (written-append stanzas [ stanza ]))),
+     λ other more behind header same.
+       elim (next_line text stanzas rest (45 ∷ 62 ∷ words) after other more behind so_far split in_line header same) [
+         | inl last ↦ absurd (cc only last.1)
+         | inr (next, left, all, one, others, line, body) ↦
+           let first : next.arguments ≡ stanza.arguments = only_arguments next.arguments one.0 one.1 (cc only line) in
+           let second = only_body next.body more (all_written left ++ ending other.code behind) one.2 body in
+           (left,
+             all ∙ (λ i. stanzas ++ record { arguments = first i; body = second.0 i } ∷ left) ∙ sym (append_assoc stanzas [ stanza ] left),
+             others, sym second.1) ])
+
+pub header_ends : (text : List ℕ) (stanzas : List Stanza) (rest symbols after code : List ℕ)
+    → AreStanzasSoFar text stanzas rest → rest ≡ (45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols) ++ 10 ∷ after
+    → HasNoEnd (45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols)
+    → symbols ≡ to_base64 code
+    → ((all : List ℕ) → AreBytes all → symbols ≡ to_base64 all → all ≡ code)
+    → (text ≡ whole (record { stanzas = stanzas; code = code }) ++ after)
+      × ((other : Header) (more behind : List ℕ) → IsHeader other → text ++ more ≡ whole other ++ behind
+        → (other ≡ record { stanzas = stanzas; code = code }) × (behind ≡ after ++ more))
+header_ends text stanzas rest symbols after code so_far split in_line symbols_are only =
+    (so_far.1 ∙ ap (λ l. version ++ all_written stanzas ++ l) (split ∙ ap (λ s. 45 ∷ 45 ∷ 45 ∷ 32 ∷ s ++ 10 ∷ after) symbols_are)
+     ∙ sym (whole_parts (record { stanzas = stanzas; code = code }) after),
+     λ other more behind header same.
+       elim (next_line text stanzas rest (45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols) after other more behind so_far split in_line header same) [
+         | inl (all, line, behind_is) ↦
+           let first : other.code ≡ code = only other.code header.3 (cc only line) in
+           ((λ i. record { stanzas = all i; code = first i }), sym behind_is)
+         | inr more_of_them ↦ absurd (cc only more_of_them.5) ])
+
+pub header_is_cut : (text : List ℕ) (stanzas : List Stanza) (rest : List ℕ) → AreStanzasSoFar text stanzas rest → HasNoEnd rest
+    → (other : Header) (behind : List ℕ) → IsHeader other → text ≢ whole other ++ behind
+header_is_cut text stanzas rest so_far in_rest other behind is same = go (so_far.2 other [] behind is (append-nil text ∙ same))
+  where
+    go : ((left : List Stanza) × (other.stanzas ≡ stanzas ++ left) × AreStanzas left
+          × (rest ++ [] ≡ all_written left ++ ending other.code behind)) → ⊥
+    go ([], _, _, left) =
+        no_line rest (45 ∷ 45 ∷ 45 ∷ 32 ∷ to_base64 other.code) behind in_rest (sym (append-nil rest) ∙ left)
+    go (next ∷ others, _, _, left) =
+        no_line rest (45 ∷ 62 ∷ spaced next.arguments) (wrapped (to_base64 next.body) ++ all_written others ++ ending other.code behind)
+          in_rest (sym (append-nil rest) ∙ left ∙ simp append_assoc)
+
+-- No header is shorter than its first line.
+pub header_is_long : (it : Header) (behind : List ℕ) → 21 < length (whole it ++ behind)
+header_is_long it behind = omega (ap length (whole_parts it behind), length-append version (all_written it.stanzas ++ ending it.code behind))
+
+-- ---- What makes a header impossible
+
+pub broken_arguments : (text : List ℕ) (stanzas : List Stanza) (rest words after : List ℕ)
+    → AreStanzasSoFar text stanzas rest → rest ≡ (45 ∷ 62 ∷ words) ++ 10 ∷ after → HasNoEnd (45 ∷ 62 ∷ words)
+    → ((all : List (List ℕ)) → all ≢ [] → AreArguments all → words ≢ spaced all)
+    → Reads IsHeader whole text (Err Broken)
+broken_arguments text stanzas rest words after so_far split in_line none other more behind is same =
+    elim (next_line text stanzas rest (45 ∷ 62 ∷ words) after other more behind so_far split in_line is same) [
+      | inl last ↦ cc only last.1
+      | inr it ↦ none it.0.arguments it.3.0 it.3.1 (cc only it.5) ]
+
+pub faulty_body : (text : List ℕ) (stanzas : List Stanza) (rest words after : List ℕ) (fault : Fault)
+    → AreStanzasSoFar text stanzas rest → rest ≡ (45 ∷ 62 ∷ words) ++ 10 ∷ after → HasNoEnd (45 ∷ 62 ∷ words)
+    → Reads AreBytes (λ bytes. wrapped (to_base64 bytes)) after (Err fault)
+    → Reads IsHeader whole text (Err fault)
+faulty_body text stanzas rest words after Broken so_far split in_line no_body = λ other more behind is same.
+    elim (next_line text stanzas rest (45 ∷ 62 ∷ words) after other more behind so_far split in_line is same) [
+      | inl last ↦ cc only last.1
+      | inr it ↦ no_body it.0.body more (all_written it.1 ++ ending other.code behind) it.3.2 it.6 ]
+faulty_body text stanzas rest words after Cut so_far split in_line no_body = λ other behind is same.
+    elim (next_line text stanzas rest (45 ∷ 62 ∷ words) after other [] behind so_far split in_line is (append-nil text ∙ same)) [
+      | inl last ↦ cc only last.1
+      | inr it ↦ no_body it.0.body (all_written it.1 ++ ending other.code behind) it.3.2 (sym (append-nil after) ∙ it.6) ]
+
+pub broken_end : (text : List ℕ) (stanzas : List Stanza) (rest symbols after : List ℕ)
+    → AreStanzasSoFar text stanzas rest → rest ≡ (45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols) ++ 10 ∷ after
+    → HasNoEnd (45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols)
+    → ((code : List ℕ) → AreBytes code → length code ≡ 32 → stanzas ≢ [] → symbols ≢ to_base64 code)
+    → Reads IsHeader whole text (Err Broken)
+broken_end text stanzas rest symbols after so_far split in_line none other more behind is same =
+    elim (next_line text stanzas rest (45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols) after other more behind so_far split in_line is same) [
+      | inl last ↦ none other.code is.3 is.2 (λ empty. is.0 (last.0 ∙ empty)) (cc only last.1)
+      | inr it ↦ cc only it.5 ]
+
+pub broken_line : (text : List ℕ) (stanzas : List Stanza) (rest line after : List ℕ)
+    → AreStanzasSoFar text stanzas rest → rest ≡ line ++ 10 ∷ after → HasNoEnd line
+    → ((words : List ℕ) → line ≢ 45 ∷ 62 ∷ words) → ((symbols : List ℕ) → line ≢ 45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols)
+    → Reads IsHeader whole text (Err Broken)
+broken_line text stanzas rest line after so_far split in_line no_stanza no_end other more behind is same =
+    elim (next_line text stanzas rest line after other more behind so_far split in_line is same) [
+      | inl last ↦ no_end (to_base64 other.code) last.1
+      | inr it ↦ no_stanza (spaced it.0.arguments) it.5 ]

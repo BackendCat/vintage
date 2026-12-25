@@ -1,0 +1,144 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.header.crate.needs use
+    arguments-loop-rest-preserved-goal, arguments-returns-clause-complete-goal,
+    arguments-returns-then-is_empty-clause-complete-goal, body-loop-rest-preserved-goal,
+    body-returns-else-first_line-goal, body-returns-then-len-gt64-goal, first_line-loop-len-preserved-goal,
+    first_line-returns-goal, first_line-returns-then-text-eq10-goal, first_word-loop-len-preserved-goal,
+    from_base64-returns-clause-complete-goal, from_base64-returns-clause-read-goal, head-returns-goal,
+    push_stanza-loop-rest-preserved-goal, push_stanza-returns-goal
+from Rattle.header.specs use
+    AreArguments, AreBytes, ArePrintable, HasNoEnd, joined, spaced, to_base64, version, wrapped, written
+from Rattle.header.specs.Lemmas.Headers use all_written
+from Rattle.header.specs.Lemmas.Reading use
+    arguments_go_on, body_breaks, body_goes_on, body_is_cut, no_end-append, wrapped-line, wrapped-long, wrapped-short
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, drop_next, take_next
+from Rattle.matrix_encoding.specs.Lemmas.Padding use base64-no-sign, ways
+from native.List use drop, get_elem?, length, length-append, take, take-append-drop, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub mod Reader
+pub mod Whole
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
+
+-- ---- Writing
+
+pub head-returns {𝓁} : head-returns-goal {𝓁}
+head-returns known =
+    let start : known.borrow-extend_from_slice.new ≡ version =
+      grind only (with_lists, known.new-text.ensures.value, known.extend_from_slice.ensures.value) in
+    let text : known.loop-stanza.text ≡ known.borrow-extend_from_slice.new ++ all_written known.args.stanzas.now =
+      grind only (known.next.ensures.value, known.in-None.is, known.loop-stanza.invariant, append-nil) in
+    let end : known.borrow-extend_from_slice-2.new ≡ known.loop-stanza.text ++ [ 45, 45, 45 ] =
+      grind only (with_lists, known.extend_from_slice-2.ensures.value) in
+    end ∙ ap (λ l. l ++ [ 45, 45, 45 ]) (text ∙ ap (λ l. l ++ all_written known.args.stanzas.now) start)
+
+pub push_stanza-loop-rest-preserved {𝓁} : push_stanza-loop-rest-preserved-goal {𝓁}
+push_stanza-loop-rest-preserved known =
+    let rest = known.loop-rest.rest.now in
+    let long : 64 ≤ length rest = grind in
+    let front : known.in-Some-split_at_checked.field-0.0.now ≡ take 64 rest = grind in
+    let line : known.borrow-extend_from_slice-in-Some.new ≡ known.loop-rest.text ++ take 64 rest =
+      grind only (with_lists, known.extend_from_slice-in-Some.ensures.value) ∙ ap (λ l. known.loop-rest.text ++ l) front in
+    let pushed : known.borrow-push-in-Some.new ≡ (known.loop-rest.text ++ take 64 rest) ++ [ 10 ] =
+      known.push-in-Some.ensures.value ∙ ap (λ l. l ++ [ 10 ]) line in
+    let after : known.in-Some-split_at_checked.field-0.1.now ≡ drop 64 rest = grind in
+    (λ i. pushed i ++ wrapped (after i))
+    ∙ append_assoc (known.loop-rest.text ++ take 64 rest) [ 10 ] (wrapped (drop 64 rest))
+    ∙ append_assoc known.loop-rest.text (take 64 rest) (10 ∷ wrapped (drop 64 rest))
+    ∙ ap (λ l. known.loop-rest.text ++ l) (sym (wrapped-long rest long))
+    ∙ known.loop-rest.invariant
+
+pub push_stanza-returns {𝓁} : push_stanza-returns-goal {𝓁}
+push_stanza-returns known =
+    let rest = known.loop-rest.rest.now in
+    let text = known.args.text.old in
+    let words = spaced known.args.stanza.now.arguments in
+    let short : length rest < 64 = grind in
+    let start : known.borrow-extend_from_slice.new ≡ text ++ [ 45, 62 ] =
+      grind only (with_lists, known.extend_from_slice.ensures.value) in
+    let line : known.loop-argument.text ≡ known.borrow-extend_from_slice.new ++ words =
+      grind only (known.next.ensures.value, known.in-None.is, known.loop-argument.invariant, append-nil) in
+    let symbols : known.to_base64-symbols.result ≡ to_base64 known.args.stanza.now.body = grind in
+    let end : known.borrow-extend_from_slice-3.new ≡ known.loop-rest.text ++ rest =
+      grind only (with_lists, known.extend_from_slice-3.ensures.value) in
+    known.push-3.ensures.value
+    ∙ ap (λ l. l ++ [ 10 ]) end
+    ∙ append_assoc known.loop-rest.text rest [ 10 ]
+    ∙ ap (λ l. known.loop-rest.text ++ l) (sym (wrapped-short rest short))
+    ∙ known.loop-rest.invariant
+    ∙ (λ i. known.push-2.ensures.value i ++ wrapped (symbols i))
+    ∙ ap (λ l. l ++ [ 10 ] ++ wrapped (to_base64 known.args.stanza.now.body)) (line ∙ ap (λ l. l ++ words) start)
+    ∙ simp append_assoc
+
+-- ---- Base64
+
+last_sign : (plain more symbols : List ℕ) → symbols ≡ plain ++ more ++ [ 61 ] → get_elem? symbols (length symbols - 1) ≡ some 61
+last_sign plain more symbols is =
+    let whole = is ∙ append_assoc plain more [ 61 ] ∙ sym (append_assoc plain more [ 61 ]) in
+    let size = ap length whole ∙ length-append (plain ++ more) [ 61 ] in
+    ap (λ l. get_elem? l (length symbols - 1)) whole
+    ∙ at_back (plain ++ more) [ 61 ] (length symbols - 1) 0 (omega only size)
+
+pub from_base64-returns-clause-read {𝓁} : from_base64-returns-clause-read-goal {𝓁}
+from_base64-returns-clause-read known bytes is = elim known.after-if-len-ge1.branch [
+      | inl way ↦ absurd (cc only (way.value-is, is))
+      | inr way ↦
+        let found = sym way.value-is ∙ is in
+        let all : AreBytes bytes = (way.from_base64_bytes.range-variants.Some bytes found).1 in
+        let symbols = known.args.symbols.now in
+        let ends : get_elem? symbols (length symbols - 1) ≡ some 61 → ⊥ = λ sign.
+          elim way.not-then-len-ge1.branch [
+            | inl way ↦ absurd (grind only (sign, way.if-len-ge1.is))
+            | inr way ↦ way.if-symbols-eq61.is (cc only (sign, way.element-symbols.is)) ] in
+        (all, elim (ways (to_base64 bytes) symbols (base64-no-sign bytes all) (way.from_base64_bytes.ensures.read bytes found)) [
+          | inl same ↦ same.0
+          | inr (inl one) ↦ absurd (ends (last_sign (to_base64 bytes) [] symbols (one.0 ∙ ap (λ l. l ++ [ 61 ]) (sym (append-nil (to_base64 bytes))))))
+          | inr (inr two) ↦ absurd (ends (last_sign (to_base64 bytes) [ 61 ] symbols (two ∙ sym (append_assoc (to_base64 bytes) [ 61 ] [ 61 ])))) ]) ]
+
+pub from_base64-returns-clause-complete {𝓁} : from_base64-returns-clause-complete-goal {𝓁}
+from_base64-returns-clause-complete known bytes all is = elim known.after-if-len-ge1.branch [
+      | inl way ↦ absurd (base64-no-sign bytes all (length known.args.symbols.now - 1) 61
+          (ap (λ l. get_elem? l (length known.args.symbols.now - 1)) (sym is) ∙ way.element-symbols.is ∙ ap some way.if-symbols-eq61.is) refl)
+      | inr way ↦ way.value-is ∙ way.from_base64_bytes.ensures.complete bytes all (inl is) ]
+
+-- ---- Words and lines
+
+printable-append : (a b : List ℕ) → ArePrintable a → ArePrintable b → ArePrintable (a ++ b)
+printable-append [] b _ in_b = in_b
+printable-append (x ∷ a) b in_a in_b = (in_a.0, in_a.1, printable-append a b in_a.2 in_b)
+
+pub first_word-loop-len-preserved {𝓁} : first_word-loop-len-preserved-goal {𝓁}
+first_word-loop-len-preserved known =
+    let text = known.args.text.now in
+    let good = known.is_printable.ensures.value.0 known.if-is_printable.is in
+    (grind only (known.len-2.is, known.if-len-len.is, known.len.ensures.value),
+     subst ArePrintable (sym (ap (λ n. take n text) known.len-2.is ∙ take_next text known.loop-len.len known.element-text.is))
+      (printable-append (take known.loop-len.len text) [ known.element-text.value ] known.loop-len.invariant.1 (good.0, good.1, tt)))
+
+pub first_line-loop-len-preserved {𝓁} : first_line-loop-len-preserved-goal {𝓁}
+first_line-loop-len-preserved known =
+    let text = known.args.text.now in
+    subst HasNoEnd (sym (ap (λ n. take n text) known.len-2.is ∙ take_next text known.loop-len.len known.element-text.is))
+      (no_end-append (take known.loop-len.len text) [ known.element-text.value ] known.loop-len.invariant (known.if-text-eq10.is, tt))
+
+pub first_line-returns-then-text-eq10 {𝓁} : first_line-returns-then-text-eq10-goal {𝓁}
+first_line-returns-then-text-eq10 known =
+    let text = known.args.text.now in
+    let at = known.loop-len.len in
+    let front : known.index.result.now ≡ take at text = grind only (known.index.ensures.value) in
+    let behind : known.index-then-text-eq10.result.now ≡ drop (at + 1) text = grind only (known.index-then-text-eq10.ensures.value) in
+    (subst HasNoEnd (sym front) known.loop-len.invariant,
+     sym (take-append-drop at text)
+     ∙ ap (λ l. take at text ++ l) (drop_next text at known.element-text.is ∙ (λ i. known.if-text-eq10.is i ∷ drop (at + 1) text))
+     ∙ sym (λ i. front i ++ 10 ∷ behind i))
+
+pub first_line-returns {𝓁} : first_line-returns-goal {𝓁}
+first_line-returns known =
+    subst HasNoEnd (take_of_length-le known.args.text.now (grind only (known.loop-len-test.is, known.len.ensures.value))) known.loop-len.invariant

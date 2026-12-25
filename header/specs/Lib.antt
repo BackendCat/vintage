@@ -1,0 +1,100 @@
+-- The text at the beginning of a file, as C2SP `age.md` states it: a line for the version, stanzas, and a code over them.
+-- A reader has to trust this file.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.header.types use Broken, Cut, Fault, Header, Stanza
+unfoldable pub from Rattle.matrix_encoding.specs use AreBytes, to_base64
+from RattleOwnership.References use RefValue
+from native.List use drop, length, take
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from RattleGenerated.Prelude use Err, Ok, Result
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (part ∷ rest) = part ++ joined rest
+
+-- ---- A stanza: a line of arguments, and a body in lines of 64 symbols and a last one that is shorter, or even empty
+
+abbrev pub ArePrintable : List ℕ → Type 0
+ArePrintable [] = Unit {0}
+ArePrintable (byte ∷ rest) = (33 ≤ byte) × (byte ≤ 126) × ArePrintable rest
+
+abbrev pub AreArguments : List (List ℕ) → Type 0
+AreArguments [] = Unit {0}
+AreArguments (argument ∷ rest) = (argument ≢ []) × ArePrintable argument × AreArguments rest
+
+abbrev pub IsStanza : Stanza → Type 0
+IsStanza stanza = (stanza.arguments ≢ []) × AreArguments stanza.arguments × AreBytes stanza.body
+
+-- A space in front of each.
+abbrev pub spaced : List (List ℕ) → List ℕ
+spaced [] = []
+spaced (argument ∷ rest) = 32 ∷ argument ++ spaced rest
+
+abbrev pub lines : (whole : ℕ) (text : List ℕ) → List ℕ
+lines zero text = text ++ [ 10 ]
+lines (suc more) text = take 64 text ++ 10 ∷ lines more (drop 64 text)
+
+unfoldable pub wrapped : (text : List ℕ) → List ℕ
+wrapped text = lines (length text / 64) text
+
+abbrev pub written : Stanza → List ℕ
+written stanza = 45 ∷ 62 ∷ spaced stanza.arguments ++ 10 ∷ wrapped (to_base64 stanza.body)
+
+-- ---- Lines and words, for the parts of the reader
+
+abbrev pub HasNoEnd : List ℕ → Type 0
+HasNoEnd [] = Unit {0}
+HasNoEnd (byte ∷ rest) = (byte ≢ 10) × HasNoEnd rest
+
+abbrev pub IsSplit : (text : List ℕ) → Option (RefValue (List ℕ) × RefValue (List ℕ)) → Type 0
+IsSplit text none = HasNoEnd text
+IsSplit text (some it) = HasNoEnd it.0.now × (text ≡ it.0.now ++ 10 ∷ it.1.now)
+
+abbrev pub BeginsOutside : List ℕ → Type 0
+BeginsOutside [] = Unit {0}
+BeginsOutside (byte ∷ _) = (33 ≤ byte) × (byte ≤ 126) → ⊥
+
+-- ---- The header
+
+abbrev pub AreStanzas : List Stanza → Type 0
+AreStanzas [] = Unit {0}
+AreStanzas (stanza ∷ rest) = IsStanza stanza × AreStanzas rest
+
+-- "age-encryption.org/v1"
+abbrev pub version : List ℕ
+version = [ 97, 103, 101, 45, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 46, 111, 114, 103, 47, 118, 49, 10 ]
+
+-- What the code is made of: all up to "---".
+abbrev pub head : List Stanza → List ℕ
+head stanzas = version ++ joined (map written stanzas) ++ [ 45, 45, 45 ]
+
+abbrev pub header : (stanzas : List Stanza) (code : List ℕ) → List ℕ
+header stanzas code = head stanzas ++ 32 ∷ to_base64 code ++ [ 10 ]
+
+abbrev pub whole : Header → List ℕ
+whole it = header it.stanzas it.code
+
+abbrev pub IsHeader : Header → Type 0
+IsHeader it = (it.stanzas ≢ []) × AreStanzas it.stanzas × (length it.code ≡ 32) × AreBytes it.code
+
+-- ---- Reading from the front of a text of which more may come
+
+-- What was read is the only thing that this text can begin with, however it goes on. `Broken`: it can begin with none.
+-- `Cut`: there is none yet.
+abbrev pub Reads : {A : Type 0} (Is : A → Type 0) (write : A → List ℕ) (text : List ℕ)
+    → Result (A × RefValue (List ℕ)) Fault → Type 0
+Reads {A} Is write text (Ok it) =
+    Is it.0 × (text ≡ write it.0 ++ it.1.now)
+    × ((other : A) (more rest : List ℕ) → Is other → text ++ more ≡ write other ++ rest
+      → (other ≡ it.0) × (rest ≡ it.1.now ++ more))
+Reads {A} Is write text (Err Broken) = (other : A) (more rest : List ℕ) → Is other → text ++ more ≢ write other ++ rest
+Reads {A} Is write text (Err Cut) = (other : A) (rest : List ℕ) → Is other → text ≢ write other ++ rest

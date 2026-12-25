@@ -1,0 +1,179 @@
+//! The header of a file: its stanzas, each of which holds the file's key for one recipient, and a code over them.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use matrix_encoding::{from_base64_bytes, to_base64};
+
+const VERSION: [u8; 22] = *b"age-encryption.org/v1\n";
+
+#[derive(Drop)]
+pub struct Stanza {
+    /// The first one names the kind.
+    pub arguments: Vec<Vec<u8>>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Drop)]
+pub struct Header {
+    pub stanzas: Vec<Stanza>,
+    pub code: Vec<u8>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Fault {
+    /// The text ends before the header does.
+    Cut,
+    /// No header begins like this.
+    Broken,
+}
+
+/// The header up to its `---`, which the code is made of.
+pub fn head(stanzas: &[Stanza]) -> Vec<u8>
+    ensures { result ≡ specs.head stanzas.now }
+{
+    let mut text = Vec::new();
+    text.extend_from_slice(&VERSION);
+    for stanza in stanzas {
+        push_stanza(&mut text, stanza);
+    }
+    text.extend_from_slice(b"---");
+    text
+}
+
+fn push_stanza(text: &mut Vec<u8>, stanza: &Stanza)
+    ensures { text.new ≡ text.old ++ specs.written stanza.now }
+{
+    text.extend_from_slice(b"->");
+    for argument in &stanza.arguments {
+        text.push(b' ');
+        text.extend_from_slice(argument);
+    }
+    text.push(b'\n');
+
+    let symbols = to_base64(&stanza.body);
+    let mut rest = symbols.as_bytes();
+    while let Some((line, after)) = rest.split_at_checked(64) {
+        text.extend_from_slice(line);
+        text.push(b'\n');
+        rest = after;
+    }
+    text.extend_from_slice(rest);
+    text.push(b'\n');
+}
+
+/// The header at the front of the text, and what follows it.
+pub fn read(text: &[u8]) -> Result<(Header, &[u8]), Fault>
+    ensures { specs.Reads specs.IsHeader specs.whole text.now result }
+{
+    let Some((version, mut rest)) = text.split_first_chunk::<22>() else { return Err(Fault::Cut) };
+    if *version != VERSION {
+        return Err(Fault::Broken);
+    }
+
+    let mut stanzas = Vec::new();
+    loop {
+        let Some((line, after)) = first_line(rest) else { return Err(Fault::Cut) };
+        match line {
+            [b'-', b'>', words @ ..] => {
+                let Some(arguments) = arguments(words) else { return Err(Fault::Broken) };
+                let (body, after) = body(after)?;
+                stanzas.push(Stanza { arguments, body });
+                rest = after;
+            }
+            [b'-', b'-', b'-', b' ', symbols @ ..] => {
+                let Some(code) = from_base64(symbols) else { return Err(Fault::Broken) };
+                if stanzas.is_empty() || code.len() != 32 {
+                    return Err(Fault::Broken);
+                }
+                return Ok((Header { stanzas, code }, after));
+            }
+            _ => return Err(Fault::Broken),
+        }
+    }
+}
+
+/// The arguments, if the line is made of a space and printable bytes for each.
+fn arguments(line: &[u8]) -> Option<Vec<Vec<u8>>>
+    ensures read { (found : _) → result ≡ Some found → (found ≢ []) × specs.AreArguments found × (line.now ≡ specs.spaced found) }
+    ensures complete { (all : _) → all ≢ [] → specs.AreArguments all → line.now ≡ specs.spaced all → result ≡ Some all }
+{
+    let mut found = Vec::new();
+    let mut rest = line;
+    while let Some((&b' ', after)) = rest.split_first() {
+        let (word, behind) = first_word(after);
+        if word.is_empty() {
+            return None;
+        }
+        found.push(word.to_vec());
+        rest = behind;
+    }
+    if rest.is_empty() && !found.is_empty() { Some(found) } else { None }
+}
+
+/// Splits in front of the first byte that no argument has.
+fn first_word(text: &[u8]) -> (&[u8], &[u8])
+    ensures parts { text.now ≡ result.0.now ++ result.1.now }
+    ensures printable { specs.ArePrintable result.0.now }
+    ensures longest { specs.BeginsOutside result.1.now }
+{
+    let mut len = 0;
+    while len < text.len() && is_printable(text[len]) {
+        len += 1;
+    }
+    text.split_at(len)
+}
+
+fn is_printable(byte: u8) -> bool
+    ensures { (result ≡ true) ↔ ((33 ≤ byte) × (byte ≤ 126)) }
+{
+    33 <= byte && byte <= 126
+}
+
+/// The body in front of the text, and what follows its last line.
+fn body(text: &[u8]) -> Result<(Vec<u8>, &[u8]), Fault>
+    ensures { specs.Reads specs.AreBytes (λ bytes. specs.wrapped (specs.to_base64 bytes)) text.now result }
+{
+    let mut symbols = Vec::new();
+    let mut rest = text;
+    loop {
+        let Some((line, after)) = first_line(rest) else { return Err(Fault::Cut) };
+        if line.len() > 64 {
+            return Err(Fault::Broken);
+        }
+        symbols.extend_from_slice(line);
+        rest = after;
+        if line.len() < 64 {
+            break;
+        }
+    }
+    match from_base64(&symbols) {
+        Some(bytes) => Ok((bytes, rest)),
+        None => Err(Fault::Broken),
+    }
+}
+
+/// What stands in front of the first line feed, and what stands behind it.
+fn first_line(text: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures { specs.IsSplit text.now result }
+{
+    let mut len = 0;
+    while len < text.len() {
+        if text[len] == b'\n' {
+            return Some((&text[..len], &text[len + 1..]));
+        }
+        len += 1;
+    }
+    None
+}
+
+/// The bytes that `to_base64` writes like this. The format knows no padding and no second spelling.
+pub fn from_base64(symbols: &[u8]) -> Option<Vec<u8>>
+    ensures read { (bytes : _) → result ≡ Some bytes → specs.AreBytes bytes × (symbols.now ≡ specs.to_base64 bytes) }
+    ensures complete { (bytes : _) → specs.AreBytes bytes → symbols.now ≡ specs.to_base64 bytes → result ≡ Some bytes }
+{
+    match symbols {
+        [.., b'='] => None,
+        _ => from_base64_bytes(symbols),
+    }
+}

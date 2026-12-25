@@ -1,0 +1,153 @@
+-- The header is read stanza by stanza, up to its code.
+from RattleGenerated.Prelude use ThisTarget
+mod Whole ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.header.crate.needs use
+    read-loop-rest-preserved-goal, read-returns-else-arguments-goal, read-returns-else-first_line-goal,
+    read-returns-else-from_base64-goal, read-returns-else-len-ge4-goal, read-returns-in_err-body-goal,
+    read-returns-then-len-ne32-goal, read-returns-then-line-eq32-goal
+from Rattle.header.crate.proofs.Reader use first_line_is
+from Rattle.header.specs use AreArguments, AreBytes, HasNoEnd, Reads, spaced, to_base64, wrapped
+from Rattle.header.specs.Lemmas.Headers use
+    AreStanzasSoFar, broken_arguments, broken_end, broken_line, faulty_body, header_ends, header_is_cut, stanzas_go_on
+from Rattle.header.types use Stanza
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use drop, get_elem?, length
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub read-returns-else-first_line {𝓁} : read-returns-else-first_line-goal {𝓁}
+read-returns-else-first_line known =
+    header_is_cut known.args.text.now known.loop-rest.stanzas known.loop-rest.rest.now known.loop-rest.invariant
+      (grind only (known.first_line-line.ensures.value, known.in-None-first_line.is))
+
+-- A line that begins with "->", and one that begins with "--- ".
+stanza_line : (line words : List ℕ) (a b : ℕ) → line ≡ a ∷ drop 1 line → a ≡ 45 → drop 1 line ≡ b ∷ drop 2 line → b ≡ 62
+    → drop 2 line ≡ words → line ≡ 45 ∷ 62 ∷ words
+stanza_line line words a b first is_a second is_b rest = cc
+
+last_line : (line symbols : List ℕ) (a b c d : ℕ) → line ≡ a ∷ drop 1 line → a ≡ 45 → drop 1 line ≡ b ∷ drop 2 line → b ≡ 45
+    → drop 2 line ≡ c ∷ drop 3 line → c ≡ 45 → drop 3 line ≡ d ∷ drop 4 line → d ≡ 32
+    → drop 4 line ≡ symbols → line ≡ 45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols
+last_line line symbols a b c d first is_a second is_b third is_c fourth is_d rest = cc
+
+split_by : (rest line after shape : List ℕ) → HasNoEnd line × (rest ≡ line ++ 10 ∷ after) → line ≡ shape
+    → HasNoEnd shape × (rest ≡ shape ++ 10 ∷ after)
+split_by rest line after shape split is = (subst HasNoEnd is split.0, split.1 ∙ ap (λ l. l ++ 10 ∷ after) is)
+
+pub read-returns-else-arguments {𝓁} : read-returns-else-arguments-goal {𝓁}
+read-returns-else-arguments known =
+    let rest = known.loop-rest.rest.now in
+    let line = known.in-Some-first_line.field-0.0.now in
+    let after = known.in-Some-first_line.field-0.1.now in
+    let words = known.middle-words.result.now in
+    let shape = stanza_line line words _ _ known.element-line.starts known.if-line-eq45.is known.element-line-2.starts
+      known.if-line-eq62.is known.middle-words.ensures.rest in
+    let split = split_by rest line after (45 ∷ 62 ∷ words)
+      (first_line_is rest known.first_line-line.result known.in-Some-first_line.field-0 known.first_line-line.ensures.value known.in-Some-first_line.is) shape in
+    broken_arguments known.args.text.now known.loop-rest.stanzas rest words after known.loop-rest.invariant split.1 split.0
+      (λ all not_none are is. absurd (cc only (known.arguments-arguments.ensures.complete all not_none are is, known.in-None-arguments.is)))
+
+pub read-returns-in_err-body {𝓁} : read-returns-in_err-body-goal {𝓁}
+read-returns-in_err-body known =
+    let rest = known.loop-rest.rest.now in
+    let line = known.in-Some-first_line.field-0.0.now in
+    let after = known.in-Some-first_line.field-0.1.now in
+    let words = known.middle-words.result.now in
+    let shape = stanza_line line words _ _ known.element-line.starts known.if-line-eq45.is known.element-line-2.starts
+      known.if-line-eq62.is known.middle-words.ensures.rest in
+    let split = split_by rest line after (45 ∷ 62 ∷ words)
+      (first_line_is rest known.first_line-line.result known.in-Some-first_line.field-0 known.first_line-line.ensures.value known.in-Some-first_line.is) shape in
+    faulty_body known.args.text.now known.loop-rest.stanzas rest words after known.in_err-body.field-0 known.loop-rest.invariant split.1 split.0
+      (subst (Reads AreBytes (λ bytes. wrapped (to_base64 bytes)) after) known.in_err-body.is known.body-body.ensures.value)
+
+pub read-loop-rest-preserved {𝓁} : read-loop-rest-preserved-goal {𝓁}
+read-loop-rest-preserved known =
+    let rest = known.loop-rest.rest.now in
+    let line = known.in-Some-first_line.field-0.0.now in
+    let after = known.in-Some-first_line.field-0.1.now in
+    let words = known.middle-words.result.now in
+    let shape = stanza_line line words _ _ known.element-line.starts known.if-line-eq45.is known.element-line-2.starts
+      known.if-line-eq62.is known.middle-words.ensures.rest in
+    let split = split_by rest line after (45 ∷ 62 ∷ words)
+      (first_line_is rest known.first_line-line.result known.in-Some-first_line.field-0 known.first_line-line.ensures.value known.in-Some-first_line.is) shape in
+    let found = known.in-Some-arguments.field-0 in
+    let are = known.arguments-arguments.ensures.read found known.in-Some-arguments.is in
+    let read = subst (Reads AreBytes (λ bytes. wrapped (to_base64 bytes)) after) known.in_ok-body.is known.body-body.ensures.value in
+    let stanza : Stanza = record { arguments = found; body = known.in_ok-body.field-0.0 } in
+    subst (λ stanzas. AreStanzasSoFar known.args.text.now stanzas known.in_ok-body.field-0.1.now) (sym known.push.ensures.value)
+      (stanzas_go_on known.args.text.now known.loop-rest.stanzas rest words after stanza known.in_ok-body.field-0.1.now
+        known.loop-rest.invariant split.1 split.0 (are.0, are.1, read.0) are.2
+        (λ all not_none args is. cc only (known.arguments-arguments.ensures.complete all not_none args is, known.in-Some-arguments.is))
+        read.1 read.2)
+
+pub read-returns-else-from_base64 {𝓁} : read-returns-else-from_base64-goal {𝓁}
+read-returns-else-from_base64 known =
+    let rest = known.loop-rest.rest.now in
+    let line = known.in-Some-first_line.field-0.0.now in
+    let after = known.in-Some-first_line.field-0.1.now in
+    let symbols = known.middle-symbols.result.now in
+    let shape = last_line line symbols _ _ _ _ known.element-line.starts known.if-line-eq45-then-len-ge4.is known.element-line-2.starts
+      known.if-line-eq45-then-line-eq45.is known.element-line-3.starts known.if-line-eq45-then-line-eq45-2.is known.element-line-4.starts
+      known.if-line-eq32.is known.middle-symbols.ensures.rest in
+    let split = split_by rest line after (45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols)
+      (first_line_is rest known.first_line-line.result known.in-Some-first_line.field-0 known.first_line-line.ensures.value known.in-Some-first_line.is) shape in
+    broken_end known.args.text.now known.loop-rest.stanzas rest symbols after known.loop-rest.invariant split.1 split.0
+      (λ code all _ _ is. absurd (cc only (known.from_base64-code.ensures.complete code all is, known.in-None-from_base64.is)))
+
+pub read-returns-then-len-ne32 {𝓁} : read-returns-then-len-ne32-goal {𝓁}
+read-returns-then-len-ne32 known =
+    let rest = known.loop-rest.rest.now in
+    let line = known.in-Some-first_line.field-0.0.now in
+    let after = known.in-Some-first_line.field-0.1.now in
+    let symbols = known.middle-symbols.result.now in
+    let shape = last_line line symbols _ _ _ _ known.element-line.starts known.if-line-eq45-then-len-ge4.is known.element-line-2.starts
+      known.if-line-eq45-then-line-eq45.is known.element-line-3.starts known.if-line-eq45-then-line-eq45-2.is known.element-line-4.starts
+      known.if-line-eq32.is known.middle-symbols.ensures.rest in
+    let split = split_by rest line after (45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols)
+      (first_line_is rest known.first_line-line.result known.in-Some-first_line.field-0 known.first_line-line.ensures.value known.in-Some-first_line.is) shape in
+    broken_end known.args.text.now known.loop-rest.stanzas rest symbols after known.loop-rest.invariant split.1 split.0
+      (λ code all long not_none is.
+        let same : known.in-Some-from_base64.field-0 ≡ code =
+          cc only (known.from_base64-code.ensures.complete code all is, known.in-Some-from_base64.is) in
+        elim known.after-if-is_empty-then-line-eq32.branch [
+          | inl way ↦ absurd (not_none (grind only (known.is_empty.ensures.value, way.if-is_empty.is)))
+          | inr way ↦ absurd (way.if-len-ne32.is (way.len.ensures.value ∙ ap length same ∙ long)) ])
+
+pub read-returns-then-line-eq32 {𝓁} : read-returns-then-line-eq32-goal {𝓁}
+read-returns-then-line-eq32 known =
+    let rest = known.loop-rest.rest.now in
+    let line = known.in-Some-first_line.field-0.0.now in
+    let after = known.in-Some-first_line.field-0.1.now in
+    let symbols = known.middle-symbols.result.now in
+    let shape = last_line line symbols _ _ _ _ known.element-line.starts known.if-line-eq45-then-len-ge4.is known.element-line-2.starts
+      known.if-line-eq45-then-line-eq45.is known.element-line-3.starts known.if-line-eq45-then-line-eq45-2.is known.element-line-4.starts
+      known.if-line-eq32.is known.middle-symbols.ensures.rest in
+    let split = split_by rest line after (45 ∷ 45 ∷ 45 ∷ 32 ∷ symbols)
+      (first_line_is rest known.first_line-line.result known.in-Some-first_line.field-0 known.first_line-line.ensures.value known.in-Some-first_line.is) shape in
+    let code = known.in-Some-from_base64.field-0 in
+    let read = known.from_base64-code.ensures.read code known.in-Some-from_base64.is in
+    let ends = header_ends known.args.text.now known.loop-rest.stanzas rest symbols after code known.loop-rest.invariant split.1 split.0 read.1
+      (λ all are is. cc only (known.from_base64-code.ensures.complete all are is, known.in-Some-from_base64.is)) in
+    ((λ none. absurd (grind only (none, known.is_empty.ensures.value, known.if-is_empty.is)), known.loop-rest.invariant.0,
+      sym known.len.ensures.value ∙ known.if-len-ne32.is, read.0), ends.0, ends.1)
+
+pub read-returns-else-len-ge4 {𝓁} : read-returns-else-len-ge4-goal {𝓁}
+read-returns-else-len-ge4 known =
+    let rest = known.loop-rest.rest.now in
+    let line = known.in-Some-first_line.field-0.0.now in
+    let split = first_line_is rest known.first_line-line.result known.in-Some-first_line.field-0 known.first_line-line.ensures.value
+      known.in-Some-first_line.is in
+    broken_line known.args.text.now known.loop-rest.stanzas rest line known.in-Some-first_line.field-0.1.now known.loop-rest.invariant split.1 split.0
+      (λ words is. elim known.not-then-len-ge2.branch [
+        | inl way ↦ absurd (grind only (way.if-len-ge2.is, is))
+        | inr (inl way) ↦ way.if-line-eq45.is (cc only (is, way.element-line.is))
+        | inr (inr way) ↦ way.if-line-eq62.is (cc only (is, way.element-line-2.is)) ])
+      (λ symbols is. elim known.not-then-len-ge4.branch [
+        | inl way ↦ absurd (grind only (way.if-len-ge4.is, is))
+        | inr (inl way) ↦ way.if-line-eq45-then-len-ge4.is (cc only (is, way.element-line.is))
+        | inr (inr (inl way)) ↦ way.if-line-eq45-then-line-eq45.is (cc only (is, way.element-line-2.is))
+        | inr (inr (inr (inl way))) ↦ way.if-line-eq45-then-line-eq45-2.is (cc only (is, way.element-line-3.is))
+        | inr (inr (inr (inr way))) ↦ way.if-line-eq32.is (cc only (is, way.element-line-4.is)) ])
