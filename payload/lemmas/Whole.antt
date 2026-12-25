@@ -1,0 +1,91 @@
+-- What is written has its content and no other one, and no two pieces of it have the same nonce.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aead.specs use seal
+from Rattle.aead.specs.Lemmas.Opening use length-seal, parts_of_seal
+from Rattle.payload.specs use AreNext, ArePieces, IsSealed, cut, joined, nonce_of, sealed
+from Rattle.payload.specs.Lemmas.Pieces use cut-long, cut-short, last_piece, piece_in_front
+from native.List use drop, length, length-append, length-drop, length-take_of_le, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The pieces of a content
+
+abbrev pub AreGood : (content : List ℕ) (pieces : List (List ℕ)) → Type 0
+AreGood content pieces =
+    AreNext pieces × (joined pieces ≡ content) × (length pieces * 65536 < length content + 65536)
+
+one_more : (content : List ℕ) (pieces : List (List ℕ)) → 65536 < length content → AreGood (drop 65536 content) pieces
+    → AreGood content (take 65536 content ∷ pieces)
+one_more content [] long good = absurd good.0
+one_more content (next ∷ rest) long good =
+    ((length-take_of_le 65536 content (omega long), good.0),
+     ap (λ l. take 65536 content ++ l) good.1 ∙ take-append-drop 65536 content,
+     omega (good.2, length-drop 65536 content, long))
+
+pieces_are_good : (fuel : ℕ) (content : List ℕ) → length content < fuel → 0 < length content → AreGood content (cut content)
+pieces_are_good zero content enough some = absurd (omega enough)
+pieces_are_good (suc fuel) content enough some =
+    let cases : (length content ≤ 65536) ⊎ (65536 < length content) = omega in
+    elim cases [
+      | inl short ↦ subst (AreGood content) (sym (cut-short content short)) ((some, short), append-nil content, omega some)
+      | inr long ↦ subst (AreGood content) (sym (cut-long content long))
+          (one_more content (cut (drop 65536 content)) long
+            (pieces_are_good fuel (drop 65536 content) (omega (length-drop 65536 content, enough, long)) (omega (length-drop 65536 content, long)))) ]
+
+-- Every content below 2 ^ 104 bytes, far above what any disk holds, is what its payload holds.
+pub written_is_sealed : (key content : List ℕ) → length content < 2 ^ 104 → IsSealed key 0 (sealed key 0 (cut content)) content
+written_is_sealed key [] small =
+    subst (λ pieces. IsSealed key 0 (sealed key 0 pieces) []) (sym (cut-short [] omega)) ([ [] ], (inr (refl, refl), omega), refl, refl)
+written_is_sealed key (x ∷ content) small =
+    let good = pieces_are_good (suc (length (x ∷ content))) (x ∷ content) omega omega in
+    (cut (x ∷ content), (inl good.0, omega (good.2, small)), good.1, refl)
+
+-- ---- One content
+
+one_text : (key nonce left right : List ℕ) → seal key nonce left ≡ seal key nonce right → left ≡ right
+one_text key nonce left right same =
+    let size : length left + 16 ≡ length (seal key nonce right) = omega (ap length same, length-seal key nonce left) in
+    let size' : length left + 16 ≡ length (seal key nonce right) = size in
+    sym (parts_of_seal key nonce left (seal key nonce right) (length left) same size).1
+    ∙ (parts_of_seal key nonce right (seal key nonce right) (length left) refl size').1
+
+pub one_content : (fuel : ℕ) (key : List ℕ) (number : ℕ) (payload left right : List ℕ) → length payload < fuel
+    → IsSealed key number payload left → IsSealed key number payload right → left ≡ right
+one_content zero key number payload left right enough _ _ = absurd (omega enough)
+one_content (suc fuel) key number payload left right enough a b =
+    let cases : (length payload ≤ 65552) ⊎ (65552 < length payload) = omega in
+    elim cases [
+      | inl short ↦
+        one_text key (nonce_of number 1) left right
+          ((last_piece key number payload left short a).0 ∙ sym (last_piece key number payload right short b).0)
+      | inr long ↦
+        let front = take 65552 payload in
+        let after = drop 65552 payload in
+        let split = sym (take-append-drop 65552 payload) in
+        let full : length front ≡ 65552 = length-take_of_le 65552 payload (omega long) in
+        let some : 0 < length after = omega (length-drop 65552 payload, long) in
+        let x = piece_in_front key number front after left full some (subst (λ l. IsSealed key number l left) split a) in
+        let y = piece_in_front key number front after right full some (subst (λ l. IsSealed key number l right) split b) in
+        let first = one_text key (nonce_of number 0) x.0 y.0 (x.2 ∙ sym y.2) in
+        let others = one_content fuel key (suc number) after x.1 y.1 (omega (length-drop 65552 payload, enough, long)) x.4 y.4 in
+        x.3 ∙ (λ i. first i ++ others i) ∙ sym y.3 ]
+
+-- ---- No nonce twice
+
+pub different_nonces : (a b mark_a mark_b : ℕ) → a < 2 ^ 88 → b < 2 ^ 88 → nonce_of a mark_a ≡ nonce_of b mark_b
+    → (a ≡ b) × (mark_a ≡ mark_b)
+different_nonces a b mark_a mark_b small_a small_b same =
+    let d10 : a / 256 ^ 10 % 256 ≡ b / 256 ^ 10 % 256 = cc only same in
+    let d9 : a / 256 ^ 9 % 256 ≡ b / 256 ^ 9 % 256 = cc only same in
+    let d8 : a / 256 ^ 8 % 256 ≡ b / 256 ^ 8 % 256 = cc only same in
+    let d7 : a / 256 ^ 7 % 256 ≡ b / 256 ^ 7 % 256 = cc only same in
+    let d6 : a / 256 ^ 6 % 256 ≡ b / 256 ^ 6 % 256 = cc only same in
+    let d5 : a / 256 ^ 5 % 256 ≡ b / 256 ^ 5 % 256 = cc only same in
+    let d4 : a / 256 ^ 4 % 256 ≡ b / 256 ^ 4 % 256 = cc only same in
+    let d3 : a / 256 ^ 3 % 256 ≡ b / 256 ^ 3 % 256 = cc only same in
+    let d2 : a / 256 ^ 2 % 256 ≡ b / 256 ^ 2 % 256 = cc only same in
+    let d1 : a / 256 ^ 1 % 256 ≡ b / 256 ^ 1 % 256 = cc only same in
+    let d0 : a / 256 ^ 0 % 256 ≡ b / 256 ^ 0 % 256 = cc only same in
+    (omega only (small_a, small_b, d10, d9, d8, d7, d6, d5, d4, d3, d2, d1, d0), cc only same)

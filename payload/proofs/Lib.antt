@@ -1,0 +1,172 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aead.specs use seal
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.payload.crate.needs use
+    impl-Opening-finish-returns-goal, impl-Opening-push-loop-rest-preserved-goal, impl-Opening-push-returns-else-open-goal,
+    impl-Opening-push-returns-goal, impl-Opening-push-returns-then-number-goal, impl-Sealing-finish-returns-goal,
+    impl-Sealing-push-loop-rest-preserved-goal
+from Rattle.payload.specs use IsLeft, IsSealed, Opens, cut, nonce_of, sealed
+from Rattle.payload.specs.Lemmas.Pieces use
+    IsOpenSoFar, cut-short, is_last, last_piece, more_behind, open_ends, open_goes_on, sealed-piece, sealed-wrapped
+from RattleGenerated.Prelude use Err, Ok
+from native.List use drop, length, length-append, length-drop, length-take_of_le, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌↔◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
+
+split_at : (rest front behind : List ℕ) (at : ℕ) → at ≤ length rest → front ≡ take at rest → behind ≡ drop at rest
+    → (rest ≡ front ++ behind) × (length front ≡ at)
+split_at rest front behind at inside is_front is_behind =
+    (sym (take-append-drop at rest) ∙ sym (λ i. is_front i ++ is_behind i), ap length is_front ∙ length-take_of_le at rest inside)
+
+-- ---- Writing
+
+pub impl-Sealing-push-loop-rest-preserved {𝓁} : impl-Sealing-push-loop-rest-preserved-goal {𝓁}
+impl-Sealing-push-loop-rest-preserved known more =
+    let rest = known.loop-rest.rest.now in
+    let key = known.args.self.key in
+    let number = known.loop-rest.number in
+    let piece = known.in-Some.field-0.0.now in
+    let after = known.in-Some.field-0.1.now in
+    let split = split_at rest piece after 65536 (grind only (known.split_at_checked.ensures.value, known.in-Some.is))
+      (grind only (known.split_at_checked.ensures.value, known.in-Some.is))
+      (grind only (known.split_at_checked.ensures.value, known.in-Some.is)) in
+    let some : 0 < length after = grind only (known.is_empty.ensures.value, known.if-not-is_empty.is) in
+    let wrote : known.deref.result.now ≡ seal key (nonce_of number 0) piece =
+      grind only (known.deref.ensures.value) ∙ known.seal.ensures.value ∙ ap (λ n. seal key n piece) known.nonce.ensures.value in
+    let pushed : known.borrow-extend_from_slice-then-not-is_empty.new ≡ known.loop-rest.sealed ++ seal key (nonce_of number 0) piece =
+      grind only (with_lists, known.extend_from_slice-then-not-is_empty.ensures.value) ∙ ap (λ l. known.loop-rest.sealed ++ l) wrote in
+    let next = sealed-wrapped key known.wrapping_add-number.result (suc number) (cut (after ++ more))
+      (omega only (known.wrapping_add-number.ensures.value)) in
+    known.loop-rest.invariant more
+    ∙ ap (λ l. known.loop-rest.sealed ++ sealed key number (cut l)) (ap (λ l. l ++ more) split.0 ∙ append_assoc piece after more)
+    ∙ ap (λ l. known.loop-rest.sealed ++ l) (sealed-piece key number piece (after ++ more) split.1 (more_behind after more some))
+    ∙ sym (append_assoc known.loop-rest.sealed (seal key (nonce_of number 0) piece) (sealed key (suc number) (cut (after ++ more))))
+    ∙ sym (λ i. pushed i ++ next i)
+
+pub impl-Sealing-finish-returns {𝓁} : impl-Sealing-finish-returns-goal {𝓁}
+impl-Sealing-finish-returns known =
+    let it = known.args.self in
+    let bytes : known.deref.result.now ≡ it.held ++ [] = grind only (known.deref.ensures.value) ∙ sym (append-nil it.held) in
+    known.seal.ensures.value
+    ∙ (λ i. seal it.key (known.nonce.ensures.value i) (bytes i))
+    ∙ ap (sealed it.key it.number)
+      (sym (cut-short (it.held ++ []) (omega only (ap length (append-nil it.held), known.ranges.self-invariant.short))))
+
+-- ---- Reading
+
+pub impl-Opening-push-returns-else-open {𝓁} : impl-Opening-push-returns-else-open-goal {𝓁}
+impl-Opening-push-returns-else-open known more content whole =
+    let rest = known.loop-rest.rest.now in
+    let key = known.args.self.key in
+    let split = split_at rest known.in-Some.field-0.0.now known.in-Some.field-0.1.now 65552
+      (grind only (known.split_at_checked.ensures.value, known.in-Some.is)) (grind only (known.split_at_checked.ensures.value, known.in-Some.is))
+      (grind only (known.split_at_checked.ensures.value, known.in-Some.is)) in
+    let joined : known.borrow-extend_from_slice.new ≡ known.args.self.held ++ known.args.sealed.now =
+      grind only (with_lists, known.extend_from_slice.ensures.value) in
+    open_ends key known.args.self.number known.borrow-extend_from_slice.new known.loop-rest.content known.loop-rest.number rest
+      known.in-Some.field-0.0.now known.in-Some.field-0.1.now known.loop-rest.invariant.1 split.0 split.1
+      (grind only (known.is_empty.ensures.value, known.if-not-is_empty.is))
+      (λ piece is _. absurd (cc only (known.in-None-open.is,
+        (known.open-text.ensures.value piece).1 (ap (λ n. seal key n piece) known.nonce.ensures.value ∙ is))))
+      more content
+      (subst (λ l. IsSealed key known.args.self.number l content) (sym (append_assoc known.args.self.held known.args.sealed.now more) ∙ ap (λ l. l ++ more) (sym joined)) whole)
+
+pub impl-Opening-push-returns-then-number {𝓁} : impl-Opening-push-returns-then-number-goal {𝓁}
+impl-Opening-push-returns-then-number known more content whole =
+    let rest = known.loop-rest.rest.now in
+    let key = known.args.self.key in
+    let split = split_at rest known.in-Some.field-0.0.now known.in-Some.field-0.1.now 65552
+      (grind only (known.split_at_checked.ensures.value, known.in-Some.is)) (grind only (known.split_at_checked.ensures.value, known.in-Some.is))
+      (grind only (known.split_at_checked.ensures.value, known.in-Some.is)) in
+    let joined : known.borrow-extend_from_slice.new ≡ known.args.self.held ++ known.args.sealed.now =
+      grind only (with_lists, known.extend_from_slice.ensures.value) in
+    open_ends key known.args.self.number known.borrow-extend_from_slice.new known.loop-rest.content known.loop-rest.number rest
+      known.in-Some.field-0.0.now known.in-Some.field-0.1.now known.loop-rest.invariant.1 split.0 split.1
+      (grind only (known.is_empty.ensures.value, known.if-not-is_empty.is))
+      (λ piece is few. omega only (few, known.if-number.is))
+      more content
+      (subst (λ l. IsSealed key known.args.self.number l content) (sym (append_assoc known.args.self.held known.args.sealed.now more) ∙ ap (λ l. l ++ more) (sym joined)) whole)
+
+pub impl-Opening-push-loop-rest-preserved {𝓁} : impl-Opening-push-loop-rest-preserved-goal {𝓁}
+impl-Opening-push-loop-rest-preserved known =
+    let rest = known.loop-rest.rest.now in
+    let key = known.args.self.key in
+    let number = known.loop-rest.number in
+    let front = known.in-Some.field-0.0.now in
+    let after = known.in-Some.field-0.1.now in
+    let split = split_at rest front after 65552
+      (grind only (known.split_at_checked.ensures.value, known.in-Some.is)) (grind only (known.split_at_checked.ensures.value, known.in-Some.is))
+      (grind only (known.split_at_checked.ensures.value, known.in-Some.is)) in
+    let text = known.in-Some-open.field-0 in
+    let nonce = known.nonce.ensures.value in
+    let same : known.deref.result.now ≡ text = grind only (known.deref.ensures.value) in
+    let pushed : known.borrow-extend_from_slice-then-not-is_empty.new ≡ known.loop-rest.content ++ text =
+      grind only (with_lists, known.extend_from_slice-then-not-is_empty.ensures.value) ∙ ap (λ l. known.loop-rest.content ++ l) same in
+    let next : number + 1 ≡ suc number = omega in
+    (omega only (known.number.is, known.if-number.is, known.loop-rest.invariant.0),
+     subst (λ given. IsOpenSoFar key known.args.self.number known.borrow-extend_from_slice.new given known.number.result after) (sym pushed)
+       (subst (λ n. IsOpenSoFar key known.args.self.number known.borrow-extend_from_slice.new (known.loop-rest.content ++ text) n after)
+         (sym next ∙ sym known.number.is)
+         (open_goes_on key known.args.self.number known.borrow-extend_from_slice.new known.loop-rest.content number rest front after text
+           known.loop-rest.invariant.1 split.0 split.1 (grind only (known.is_empty.ensures.value, known.if-not-is_empty.is))
+           (ap (λ n. seal key n text) (sym nonce) ∙ (known.open-text.ensures.value text).0 known.in-Some-open.is)
+           (λ other is. cc only (known.in-Some-open.is, (known.open-text.ensures.value other).1 (ap (λ n. seal key n other) nonce ∙ is))))))
+
+pub impl-Opening-push-returns {𝓁} : impl-Opening-push-returns-goal {𝓁}
+impl-Opening-push-returns known =
+    let key = known.args.self.key in
+    let first = known.args.self.number in
+    let joined : known.borrow-extend_from_slice.new ≡ known.args.self.held ++ known.args.sealed.now =
+      grind only (with_lists, known.extend_from_slice.ensures.value) in
+    let kept : known.to_vec.result ≡ known.loop-rest.rest.now = grind only (with_lists, known.to_vec.ensures.value) in
+    let whole = λ (more : List ℕ). ap (λ l. l ++ more) joined ∙ append_assoc known.args.self.held known.args.sealed.now more in
+    let left = λ (more : List ℕ). ap (λ l. l ++ more) kept in
+    ((λ more content is.
+        let next = known.loop-rest.invariant.1.0 more content (subst (λ l. IsSealed key first l content) (sym (whole more)) is) in
+        (next.0, next.1, subst (λ l. IsSealed key known.loop-rest.number l next.0) (sym (left more)) next.2)),
+     λ more rest is.
+        subst (λ l. IsSealed key first l (known.loop-rest.content ++ rest)) (whole more)
+          (known.loop-rest.invariant.1.1 more rest (subst (λ l. IsSealed key known.loop-rest.number l rest) (left more) is)))
+
+pub impl-Opening-finish-returns {𝓁} : impl-Opening-finish-returns-goal {𝓁}
+impl-Opening-finish-returns known last =
+    let it = known.args.self in
+    let held = it.held in
+    let bytes : known.deref.result.now ≡ held = grind only (known.deref.ensures.value) in
+    let short : length held ≤ 65552 = known.ranges.self-invariant.short in
+    let count : it.number < 2 ^ 88 = known.ranges.self-invariant.counted in
+    let opens = known.open.ensures.value last in
+    let sealed_is : (seal it.key (nonce_of it.number 1) last ≡ held) ↔ (known.open.result ≡ some last) =
+      ((λ is. opens.1 (ap (λ n. seal it.key n last) known.nonce.ensures.value ∙ is ∙ sym bytes)),
+       λ is. ap (λ n. seal it.key n last) (sym known.nonce.ensures.value) ∙ opens.0 is ∙ bytes) in
+    let left = λ (is : IsSealed it.key it.number (held ++ []) last).
+      last_piece it.key it.number held last short (subst (λ l. IsSealed it.key it.number l last) (append-nil held) is) in
+    elim known.after-match-open.branch [
+      | inl way ↦
+        ((λ is.
+            let same : way.in-Some.field-0 ≡ last = cc only (way.value-2-is, is) in
+            subst (λ l. IsSealed it.key it.number l last) (sym (append-nil held))
+              (is_last it.key it.number held last short count (sealed_is.1 (way.in-Some.is ∙ ap some same))
+                (elim way.after-if-not-is_empty.branch [
+                  | inl way' ↦ inl (grind only (same, way.is_empty.ensures.value, way'.if-not-is_empty.is))
+                  | inr way' ↦ inr way'.if-number-eq0.is ]))),
+         λ is.
+            let found = sealed_is.0 (left is).0 in
+            cc only (way.value-2-is, way.in-Some.is, found))
+      | inr (inl way) ↦
+        ((λ is. absurd (cc only (way.value-2-is, is))),
+         λ is.
+            let ends = left is in
+            let same : way.in-Some.field-0 ≡ last = cc only (way.in-Some.is, sealed_is.0 ends.0) in
+            absurd (elim ends.1 [
+              | inl long ↦ grind only (long, same, way.is_empty.ensures.value, way.if-not-is_empty.is)
+              | inr zeroth ↦ way.if-number-eq0.is zeroth ]))
+      | inr (inr way) ↦
+        ((λ is. absurd (cc only (way.value-2-is, is))),
+         λ is. absurd (cc only (way.in-None.is, sealed_is.0 (left is).0))) ]

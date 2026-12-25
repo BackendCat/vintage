@@ -1,0 +1,80 @@
+-- The payload behind a file's header, as C2SP `age.md` states it. A reader has to trust this file.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aead.specs use seal
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.payload.types use Fault, Opening, Sealing
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use drop, length, take
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (part ∷ rest) = part ++ joined rest
+
+-- ---- Pieces
+
+-- Whole pieces, and a last one that may be shorter.
+abbrev pub AreNext : List (List ℕ) → Type 0
+AreNext [] = ⊥
+AreNext (last ∷ []) = (0 < length last) × (length last ≤ 65536)
+AreNext (piece ∷ next ∷ rest) = (length piece ≡ 65536) × AreNext (next ∷ rest)
+
+-- The last one is empty only if it is the only one. The number of a piece has 88 bits, so there are no more than that.
+abbrev pub ArePieces : (number : ℕ) (pieces : List (List ℕ)) → Type 0
+ArePieces number pieces =
+    (AreNext pieces ⊎ (number ≡ 0) × (pieces ≡ [ [] ])) × (number + length pieces ≤ 2 ^ 88)
+
+-- The number of the piece in eleven bytes, and 1 behind it for the last piece.
+abbrev pub nonce_of : (number mark : ℕ) → List ℕ
+nonce_of number mark = big_endian 11 number ++ [ mark ]
+
+abbrev pub mark : (is_last : Bool) → ℕ
+mark is_last = cond is_last 1 0
+
+abbrev pub sealed : (key : List ℕ) (number : ℕ) → List (List ℕ) → List ℕ
+sealed key number [] = []
+sealed key number (last ∷ []) = seal key (nonce_of number 1) last
+sealed key number (piece ∷ next ∷ rest) = seal key (nonce_of number 0) piece ++ sealed key (suc number) (next ∷ rest)
+
+-- `payload` holds the content from this piece on.
+abbrev pub IsSealed : (key : List ℕ) (number : ℕ) (payload content : List ℕ) → Type 0
+IsSealed key number payload content =
+    (pieces : List (List ℕ)) × ArePieces number pieces × (joined pieces ≡ content) × (payload ≡ sealed key number pieces)
+
+-- ---- Writing
+
+abbrev pub cut_in : (whole : ℕ) (content : List ℕ) → List (List ℕ)
+cut_in zero content = [ content ]
+cut_in (suc more) content = take 65536 content ∷ cut_in more (drop 65536 content)
+
+-- The one way to cut a content into pieces.
+unfoldable pub cut : (content : List ℕ) → List (List ℕ)
+cut content = cut_in ((length content - 1) / 65536) content
+
+-- What is still to be written if this much content follows.
+abbrev pub to_seal : Sealing → (content : List ℕ) → List ℕ
+to_seal it content = sealed it.key it.number (cut (it.held ++ content))
+
+-- ---- Reading part by part
+
+-- `content` is what is still to come out if this follows and is the end.
+abbrev pub IsLeft : Opening → (payload content : List ℕ) → Type 0
+IsLeft it payload content = IsSealed it.key it.number (it.held ++ payload) content
+
+-- Whatever follows: what came out is the beginning of each content that is still possible, and the rest of it is what is
+-- left then. After a refusal, no payload that goes on like this has a content.
+abbrev pub Opens : (before : Opening) (payload : List ℕ) → Result (Opening × List ℕ) Fault → Type 0
+Opens before payload (Ok (after, given)) =
+    ((more content : List ℕ) → IsLeft before (payload ++ more) content
+      → (rest : List ℕ) × (content ≡ given ++ rest) × IsLeft after more rest)
+    × ((more rest : List ℕ) → IsLeft after more rest → IsLeft before (payload ++ more) (given ++ rest))
+Opens before payload (Err _) = (more content : List ℕ) → IsLeft before (payload ++ more) content → ⊥

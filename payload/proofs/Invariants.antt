@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.payload.crate.given use impl-Opening-push-given, impl-Sealing-push-given
+from Rattle.payload.specs use cut, sealed
+from Rattle.payload.specs.Lemmas.Pieces use IsOpenSoFar
+from native.List use length
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub impl-Sealing-push {𝓁} : impl-Sealing-push-given {𝓁, _}
+impl-Sealing-push = record {
+  loop-rest = λ now. (more : List ℕ) → sealed now.key now.number-initial (cut (now.held ++ more))
+      ≡ now.sealed ++ sealed now.key now.number (cut (now.rest.now ++ more));
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub impl-Opening-push {𝓁} : impl-Opening-push-given {𝓁, _}
+impl-Opening-push = record {
+  loop-rest = λ now. (now.number < 2 ^ 88) × IsOpenSoFar now.key now.number-initial now.held now.content now.number now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
+}

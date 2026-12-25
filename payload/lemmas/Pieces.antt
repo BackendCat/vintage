@@ -1,0 +1,191 @@
+-- One piece after the other, in writing and in reading.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aead.specs use seal
+from Rattle.aead.specs.Lemmas.Opening use length-seal
+from Rattle.payload.specs use AreNext, ArePieces, IsSealed, cut, cut_in, joined, nonce_of, sealed
+from native.List use drop, drop_left, length, length-append, length-drop, length-take_of_le, take, take-append-drop, take_left
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Cutting
+
+pub cut-short : (content : List ℕ) → length content ≤ 65536 → cut content ≡ [ content ]
+unfolding cut
+cut-short content short = let none : (length content - 1) / 65536 ≡ 0 = omega in ap (λ n. cut_in n content) none
+
+pub cut-long : (content : List ℕ) → 65536 < length content → cut content ≡ take 65536 content ∷ cut (drop 65536 content)
+unfolding cut
+cut-long content long =
+    let more : (length content - 1) / 65536 ≡ suc ((length (drop 65536 content) - 1) / 65536) = omega (length-drop 65536 content) in
+    ap (λ n. cut_in n content) more
+
+cut_some : (content : List ℕ) → (first : List ℕ) × (rest : List (List ℕ)) × (cut content ≡ first ∷ rest)
+cut_some content =
+    let cases : (length content ≤ 65536) ⊎ (65536 < length content) = omega in
+    elim cases [
+      | inl short ↦ (content, [], cut-short content short)
+      | inr long ↦ (take 65536 content, cut (drop 65536 content), cut-long content long) ]
+
+pub sealed-piece : (key : List ℕ) (number : ℕ) (piece more : List ℕ) → length piece ≡ 65536 → 0 < length more
+    → sealed key number (cut (piece ++ more)) ≡ seal key (nonce_of number 0) piece ++ sealed key (suc number) (cut more)
+sealed-piece key number piece more full some =
+    let long = cut-long (piece ++ more) (omega (length-append piece more, full, some)) in
+    let front : take 65536 (piece ++ more) ≡ piece = ap (λ n. take n (piece ++ more)) (sym full) ∙ take_left piece more in
+    let behind : drop 65536 (piece ++ more) ≡ more = ap (λ n. drop n (piece ++ more)) (sym full) ∙ drop_left piece more in
+    let next = cut_some more in
+    ap (sealed key number) (long ∙ (λ i. front i ∷ cut (behind i)) ∙ ap (λ l. piece ∷ l) next.2)
+    ∙ ap (λ l. seal key (nonce_of number 0) piece ++ sealed key (suc number) l) (sym next.2)
+
+-- ---- The number wraps where no nonce shows it
+
+pub same_nonce : (number mark : ℕ) → nonce_of (number % 2 ^ 128) mark ≡ nonce_of number mark
+same_nonce number mark =
+    let d10 : number % 2 ^ 128 / 256 ^ 10 % 256 ≡ number / 256 ^ 10 % 256 = omega in
+    let d9 : number % 2 ^ 128 / 256 ^ 9 % 256 ≡ number / 256 ^ 9 % 256 = omega in
+    let d8 : number % 2 ^ 128 / 256 ^ 8 % 256 ≡ number / 256 ^ 8 % 256 = omega in
+    let d7 : number % 2 ^ 128 / 256 ^ 7 % 256 ≡ number / 256 ^ 7 % 256 = omega in
+    let d6 : number % 2 ^ 128 / 256 ^ 6 % 256 ≡ number / 256 ^ 6 % 256 = omega in
+    let d5 : number % 2 ^ 128 / 256 ^ 5 % 256 ≡ number / 256 ^ 5 % 256 = omega in
+    let d4 : number % 2 ^ 128 / 256 ^ 4 % 256 ≡ number / 256 ^ 4 % 256 = omega in
+    let d3 : number % 2 ^ 128 / 256 ^ 3 % 256 ≡ number / 256 ^ 3 % 256 = omega in
+    let d2 : number % 2 ^ 128 / 256 ^ 2 % 256 ≡ number / 256 ^ 2 % 256 = omega in
+    let d1 : number % 2 ^ 128 / 256 ^ 1 % 256 ≡ number / 256 ^ 1 % 256 = omega in
+    let d0 : number % 2 ^ 128 / 256 ^ 0 % 256 ≡ number / 256 ^ 0 % 256 = omega in
+    λ i. [ d10 i, d9 i, d8 i, d7 i, d6 i, d5 i, d4 i, d3 i, d2 i, d1 i, d0 i, mark ]
+
+pub sealed-wrapped : (key : List ℕ) (a b : ℕ) (pieces : List (List ℕ)) → a % 2 ^ 128 ≡ b % 2 ^ 128
+    → sealed key a pieces ≡ sealed key b pieces
+sealed-wrapped key a b [] _ = refl
+sealed-wrapped key a b (last ∷ []) same =
+    ap (λ n. seal key n last) (sym (same_nonce a 1) ∙ ap (λ n. nonce_of n 1) same ∙ same_nonce b 1)
+sealed-wrapped key a b (piece ∷ next ∷ rest) same =
+    let nonces = sym (same_nonce a 0) ∙ ap (λ n. nonce_of n 0) same ∙ same_nonce b 0 in
+    let ih = sealed-wrapped key (suc a) (suc b) (next ∷ rest) (omega same) in
+    λ i. seal key (nonces i) piece ++ ih i
+
+-- ---- Reading
+
+fronts : (a b c d : List ℕ) → length a ≡ length c → a ++ b ≡ c ++ d → (a ≡ c) × (b ≡ d)
+fronts [] b [] d _ same = (refl, same)
+fronts [] b (y ∷ c) d long same = absurd (omega long)
+fronts (x ∷ a) b [] d long same = absurd (omega long)
+fronts (x ∷ a) b (y ∷ c) d long same =
+    let first : x ≡ y = cc only same in
+    let rest : a ++ b ≡ c ++ d = cc only same in
+    let ih = fronts a b c d (omega long) rest in
+    ((λ i. first i ∷ ih.0 i), ih.1)
+
+no_more : (key : List ℕ) (number : ℕ) (last sealed_piece after : List ℕ) → length last ≤ 65536 → length sealed_piece ≡ 65552
+    → 0 < length after → sealed_piece ++ after ≢ seal key (nonce_of number 1) last
+no_more key number last sealed_piece after short full some same =
+    omega (ap length same, length-append sealed_piece after, length-seal key (nonce_of number 1) last, short, full, some)
+
+-- With more behind it, the piece in front is a whole one that isn't the last.
+pub piece_in_front : (key : List ℕ) (number : ℕ) (sealed_piece after content : List ℕ)
+    → length sealed_piece ≡ 65552 → 0 < length after → IsSealed key number (sealed_piece ++ after) content
+    → (piece : List ℕ) × (rest : List ℕ) × (seal key (nonce_of number 0) piece ≡ sealed_piece) × (content ≡ piece ++ rest)
+      × IsSealed key (suc number) after rest × (suc number < 2 ^ 88)
+piece_in_front key number sealed_piece after content full some ([], are, whole, same) =
+    absurd (omega (ap length same, length-append sealed_piece after, full))
+piece_in_front key number sealed_piece after content full some (last ∷ [], (inl next, count), whole, same) =
+    absurd (no_more key number last sealed_piece after next.1 full some same)
+piece_in_front key number sealed_piece after content full some (last ∷ [], (inr (_, empty), count), whole, same) =
+    let is_empty : last ≡ [] = cc only empty in
+    absurd (no_more key number last sealed_piece after (omega (ap length is_empty)) full some same)
+piece_in_front key number sealed_piece after content full some (piece ∷ next ∷ rest, (inr (_, empty), count), whole, same) =
+    absurd (cc only empty)
+piece_in_front key number sealed_piece after content full some (piece ∷ next ∷ rest, (inl are, count), whole, same) =
+    let parts = fronts sealed_piece after (seal key (nonce_of number 0) piece) (sealed key (suc number) (next ∷ rest))
+      (omega (full, length-seal key (nonce_of number 0) piece, are.0)) same in
+    (piece, joined (next ∷ rest), sym parts.0, sym whole,
+      (next ∷ rest, (inl are.1, omega count), refl, parts.1), omega count)
+
+pub piece_before : (key : List ℕ) (number : ℕ) (piece sealed_piece after rest : List ℕ)
+    → length sealed_piece ≡ 65552 → seal key (nonce_of number 0) piece ≡ sealed_piece
+    → IsSealed key (suc number) after rest → IsSealed key number (sealed_piece ++ after) (piece ++ rest)
+piece_before key number piece sealed_piece after rest full is ([], (inl none, count), whole, same) = absurd none
+piece_before key number piece sealed_piece after rest full is ([], (inr (zeroth, _), count), whole, same) = absurd (omega zeroth)
+piece_before key number piece sealed_piece after rest full is (next ∷ more, (inr (zeroth, _), count), whole, same) = absurd (omega zeroth)
+piece_before key number piece sealed_piece after rest full is (next ∷ more, (inl are, count), whole, same) =
+    (piece ∷ next ∷ more,
+      (inl (omega (ap length is, length-seal key (nonce_of number 0) piece, full), are), omega count),
+      ap (λ l. piece ++ l) whole, λ i. sym is i ++ same i)
+
+-- What is short enough to be one piece is the last one.
+pub last_piece : (key : List ℕ) (number : ℕ) (payload content : List ℕ) → length payload ≤ 65552
+    → IsSealed key number payload content
+    → (seal key (nonce_of number 1) content ≡ payload) × ((0 < length content) ⊎ (number ≡ 0))
+last_piece key number payload content short ([], (inl none, count), whole, same) = absurd none
+last_piece key number payload content short ([], (inr (_, empty), count), whole, same) = absurd (cc only empty)
+last_piece key number payload content short (last ∷ [], (inl next, count), whole, same) =
+    let is : last ≡ content = sym (append-nil last) ∙ whole in
+    (ap (seal key (nonce_of number 1)) (sym is) ∙ sym same, inl (omega (ap length is, next.0)))
+last_piece key number payload content short (last ∷ [], (inr (zeroth, _), count), whole, same) =
+    let is : last ≡ content = sym (append-nil last) ∙ whole in
+    (ap (seal key (nonce_of number 1)) (sym is) ∙ sym same, inr zeroth)
+last_piece key number payload content short (piece ∷ next ∷ rest, (inr (_, empty), count), whole, same) = absurd (cc only empty)
+last_piece key number payload content short (piece ∷ next ∷ rest, (inl are, count), whole, same) =
+    absurd (omega (ap length same, length-append (seal key (nonce_of number 0) piece) (sealed key (suc number) (next ∷ rest)),
+      length-seal key (nonce_of number 0) piece, are.0, some_bytes key (suc number) next rest, short))
+  where
+    some_bytes : (key : List ℕ) (number : ℕ) (next : List ℕ) (rest : List (List ℕ)) → 16 ≤ length (sealed key number (next ∷ rest))
+    some_bytes key number next [] = omega (length-seal key (nonce_of number 1) next)
+    some_bytes key number next (more ∷ rest) =
+        omega (length-seal key (nonce_of number 0) next,
+          length-append (seal key (nonce_of number 0) next) (sealed key (suc number) (more ∷ rest)))
+
+pub is_last : (key : List ℕ) (number : ℕ) (payload content : List ℕ) → length payload ≤ 65552 → number < 2 ^ 88
+    → seal key (nonce_of number 1) content ≡ payload → (0 < length content) ⊎ (number ≡ 0) → IsSealed key number payload content
+is_last key number payload content short count same (inl some) =
+    ([ content ], (inl (some, omega (ap length same, length-seal key (nonce_of number 1) content, short)), omega count),
+      append-nil content, sym same)
+is_last key number payload [] short count same (inr zeroth) = ([ [] ], (inr (zeroth, refl), omega count), refl, sym same)
+is_last key number payload (x ∷ content) short count same (inr zeroth) =
+    ([ x ∷ content ], (inl (omega, omega (ap length same, length-seal key (nonce_of number 1) (x ∷ content), short)), omega count),
+      append-nil (x ∷ content), sym same)
+
+-- ---- What was read so far
+
+-- `rest` is what follows the pieces that gave `given`, and `number` is that of the next one.
+abbrev pub IsOpenSoFar : (key : List ℕ) (first : ℕ) (payload given : List ℕ) (number : ℕ) (rest : List ℕ) → Type 0
+IsOpenSoFar key first payload given number rest =
+    ((more content : List ℕ) → IsSealed key first (payload ++ more) content
+      → (left : List ℕ) × (content ≡ given ++ left) × IsSealed key number (rest ++ more) left)
+    × ((more left : List ℕ) → IsSealed key number (rest ++ more) left → IsSealed key first (payload ++ more) (given ++ left))
+
+pub open_start : (key : List ℕ) (number : ℕ) (payload : List ℕ) → IsOpenSoFar key number payload [] number payload
+open_start key number payload = ((λ more content is. (content, refl, is)), λ more left is. is)
+
+pub more_behind : (after more : List ℕ) → 0 < length after → 0 < length (after ++ more)
+more_behind after more some = omega (length-append after more, some)
+
+pub open_goes_on : (key : List ℕ) (first : ℕ) (payload given : List ℕ) (number : ℕ) (rest sealed_piece after piece : List ℕ)
+    → IsOpenSoFar key first payload given number rest → rest ≡ sealed_piece ++ after → length sealed_piece ≡ 65552 → 0 < length after
+    → seal key (nonce_of number 0) piece ≡ sealed_piece
+    → ((other : List ℕ) → seal key (nonce_of number 0) other ≡ sealed_piece → other ≡ piece)
+    → IsOpenSoFar key first payload (given ++ piece) (suc number) after
+open_goes_on key first payload given number rest sealed_piece after piece so_far split full some is only =
+    ((λ more content whole.
+        let before = so_far.0 more content whole in
+        let next = piece_in_front key number sealed_piece (after ++ more) before.0 full (more_behind after more some)
+          (subst (λ l. IsSealed key number l before.0) (ap (λ l. l ++ more) split ∙ append_assoc sealed_piece after more) before.2) in
+        (next.1, before.1 ∙ ap (λ l. given ++ l) (next.3 ∙ ap (λ l. l ++ next.1) (only next.0 next.2)) ∙ sym (append_assoc given piece next.1),
+          next.4)),
+     λ more left whole.
+        subst (IsSealed key first (payload ++ more)) (sym (append_assoc given piece left))
+          (so_far.1 more (piece ++ left)
+            (subst (λ l. IsSealed key number l (piece ++ left)) (sym (ap (λ l. l ++ more) split ∙ append_assoc sealed_piece after more))
+              (piece_before key number piece sealed_piece (after ++ more) left full is whole))))
+
+-- Nothing makes a payload of it if the piece in front doesn't open, or if its number leaves none for the next one.
+pub open_ends : (key : List ℕ) (first : ℕ) (payload given : List ℕ) (number : ℕ) (rest sealed_piece after : List ℕ)
+    → IsOpenSoFar key first payload given number rest → rest ≡ sealed_piece ++ after → length sealed_piece ≡ 65552 → 0 < length after
+    → ((piece : List ℕ) → seal key (nonce_of number 0) piece ≡ sealed_piece → suc number < 2 ^ 88 → ⊥)
+    → (more content : List ℕ) → IsSealed key first (payload ++ more) content → ⊥
+open_ends key first payload given number rest sealed_piece after so_far split full some none more content whole =
+    let before = so_far.0 more content whole in
+    let next = piece_in_front key number sealed_piece (after ++ more) before.0 full (more_behind after more some)
+      (subst (λ l. IsSealed key number l before.0) (ap (λ l. l ++ more) split ∙ append_assoc sealed_piece after more) before.2) in
+    none next.0 next.2 next.5

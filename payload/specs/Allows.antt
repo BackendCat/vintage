@@ -1,0 +1,14 @@
+-- What each function may do besides computing.
+
+from Prim.Native.String use String
+from RattleDescriptions.Mode use Allowance, allocations, no_more
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
+allowances = [
+  ("", no_more),
+  ("Sealing::impl-Drop", allocations),
+  ("impl-Sealing", allocations),
+  ("Opening::impl-Drop", allocations),
+  ("impl-Opening", allocations),
+]

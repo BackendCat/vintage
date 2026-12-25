@@ -1,0 +1,134 @@
+//! The content of a file, sealed in pieces of 64 KiB, so that a file of any size is written and read in little memory.
+//!
+//! Each piece is sealed with its number and with a mark that says whether it is the last one. So none can be left out, put
+//! somewhere else or added.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use aead::{open, seal};
+
+/// The content of each piece but the last one.
+pub const PIECE: usize = 65536;
+/// The same with its tag.
+const SEALED: usize = PIECE + 16;
+/// The number of a piece has 88 bits.
+const NUMBERS: u128 = 1 << 88;
+
+/// Seals what is given to it part by part.
+#[derive(Drop)]
+pub struct Sealing {
+    key: [u8; 32],
+    number: u128,
+    held: Vec<u8>,
+    ghost short: { length held ≤ 65536 },
+}
+
+impl Sealing {
+    pub fn new(key: [u8; 32]) -> Sealing
+        ensures { (result.key ≡ key) × (result.number ≡ 0) × (result.held ≡ []) }
+    {
+        Sealing { key, number: 0, held: Vec::new() }
+    }
+
+    /// All pieces that are full and surely not the last one.
+    pub fn push(self, content: &[u8]) -> (Sealing, Vec<u8>)
+        ensures { (more : _) → specs.to_seal self (content.now ++ more) ≡ result.1 ++ specs.to_seal result.0 more }
+    {
+        let Sealing { key, mut number, mut held } = self;
+        held.extend_from_slice(content);
+        let mut sealed = Vec::with_capacity(held.len() / PIECE * SEALED);
+        let mut rest = held.as_slice();
+        while let Some((piece, after)) = rest.split_at_checked(PIECE) && !after.is_empty() {
+            sealed.extend_from_slice(&seal(&key, &nonce(number, false), piece));
+            number = number.wrapping_add(1);
+            rest = after;
+        }
+        (Sealing { key, number, held: rest.to_vec() }, sealed)
+    }
+
+    /// The last piece.
+    pub fn finish(self) -> Vec<u8>
+        ensures { result ≡ specs.to_seal self [] }
+    {
+        seal(&self.key, &nonce(self.number, true), &self.held)
+    }
+}
+
+/// Why a payload was refused.
+#[derive(Clone, Copy)]
+pub enum Fault {
+    /// It ends behind a piece that isn't the last one.
+    Cut,
+    /// Something stands behind the last piece.
+    Longer,
+    /// A piece was changed, or stands in the wrong place.
+    Damaged,
+}
+
+/// Opens what is given to it part by part.
+///
+/// A piece that comes out of it was checked, and so were its place and all pieces before it. Only `finish` knows that
+/// there is an end.
+#[derive(Drop)]
+pub struct Opening {
+    key: [u8; 32],
+    number: u128,
+    held: Vec<u8>,
+    ghost counted: { number < 2 ^ 88 },
+    ghost short: { length held ≤ 65552 },
+}
+
+impl Opening {
+    pub fn new(key: [u8; 32]) -> Opening
+        ensures { (result.key ≡ key) × (result.number ≡ 0) × (result.held ≡ []) }
+    {
+        Opening { key, number: 0, held: Vec::new() }
+    }
+
+    /// The content of all pieces that are whole and surely not the last one.
+    pub fn push(self, sealed: &[u8]) -> Result<(Opening, Vec<u8>), Fault>
+        ensures { specs.Opens self sealed.now result }
+    {
+        let Opening { key, mut number, mut held } = self;
+        held.extend_from_slice(sealed);
+        let mut content = Vec::with_capacity(held.len());
+        let mut rest = held.as_slice();
+        while let Some((piece, after)) = rest.split_at_checked(SEALED) && !after.is_empty() {
+            let Some(text) = open(&key, &nonce(number, false), piece) else {
+                let was_last = open(&key, &nonce(number, true), piece).is_some();
+                return Err(if was_last { Fault::Longer } else { Fault::Damaged });
+            };
+            if number + 1 == NUMBERS {
+                return Err(Fault::Longer);
+            }
+            content.extend_from_slice(&text);
+            number += 1;
+            rest = after;
+        }
+        Ok((Opening { key, number, held: rest.to_vec() }, content))
+    }
+
+    /// The content of the last piece, if the payload ends here.
+    pub fn finish(self) -> Result<Vec<u8>, Fault>
+        ensures { (last : _) → (result ≡ Ok last) ↔ specs.IsLeft self [] last }
+    {
+        match open(&self.key, &nonce(self.number, true), &self.held) {
+            Some(last) if !last.is_empty() || self.number == 0 => Ok(last),
+            Some(_) => Err(Fault::Damaged),
+            None => {
+                let goes_on = open(&self.key, &nonce(self.number, false), &self.held).is_some();
+                Err(if goes_on || self.held.is_empty() { Fault::Cut } else { Fault::Damaged })
+            }
+        }
+    }
+}
+
+fn nonce(number: u128, is_last: bool) -> [u8; 12]
+    ensures { result ≡ specs.nonce_of number (specs.mark is_last) }
+{
+    let mut nonce = [0; 12];
+    nonce[..11].copy_from_slice(&number.to_be_bytes()[5..]);
+    nonce[11] = is_last as u8;
+    nonce
+}
