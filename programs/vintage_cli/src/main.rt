@@ -16,7 +16,7 @@ use asking::{new_passphrase, passphrase};
 use failure::{Failure, note, refused, wrong_call};
 use header::Stanza;
 use input::{Input, Stop};
-use key_files::{identities, public_text, recipient, recipients, secret_text, secrets};
+use key_files::{PublicKey, identities, new_pair, public_of, recipient, recipients};
 use output::{Output, write_new};
 use randomness::random_key;
 use std::env;
@@ -25,7 +25,7 @@ use std::os::linux;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::SystemTime;
-use vintage::{CannotEncrypt, Identity, LONGEST_HEADER, Opener, Recipients, Refused, Sealer, Secret};
+use vintage::{CannotEncrypt, Identity, LONGEST_HEADER, Opener, Recipients, Refused, Sealer};
 use words::in_words;
 
 /// Linux's number for the setting that says whether a crash of this process may leave a file of its memory.
@@ -46,7 +46,7 @@ fn main() -> ExitCode {
         Ok(Request::Version) => print(&format!("v{}\n", VERSION)),
         Ok(Request::Encrypt(call, to)) => encrypt(&call, &to),
         Ok(Request::Decrypt(call, from)) => decrypt(&call, &from),
-        Ok(Request::NewKey { output }) => new_key(output),
+        Ok(Request::NewKey { output, is_hybrid }) => new_key(output, is_hybrid),
         Ok(Request::PublicKeys(call)) => public_keys(&call),
         Err(message) => Err(wrong_call(format!("{message}. `vintage --help` says more"))),
     };
@@ -67,15 +67,15 @@ fn encrypt(call: &Call, to: &To) -> Result<(), Failure> {
     let (recipients, names) = if to.has_passphrase {
         (Recipients::Passphrase { passphrase: new_passphrase()?, work: NEW_WORK }, Vec::new())
     } else {
-        let (keys, names) = keys(to)?;
-        warn_of_quantum_computers();
-        (Recipients::Keys(keys), names)
+        let keys = keys(to)?;
+        let names = keys.iter().map(PublicKey::text).collect();
+        (for_whom(keys)?, names)
     };
     let (sealer, start) = Sealer::new(&recipients).map_err(|why| match why {
         CannotEncrypt::NoRandomness => refused("the system gives no random bytes"),
         CannotEncrypt::WeakKey(index) => {
-            let name = names.get(index).map_or("a recipient", String::as_str);
-            refused(format!("{name}: everybody could read what is encrypted to this key"))
+            let name = names.get(index).map_or("a recipient".to_string(), |name| failure::brief(name));
+            refused(format!("{name}: nobody made this key, and others could read what is encrypted to it"))
         }
         CannotEncrypt::TooMany => refused("there are too many recipients for one file"),
         CannotEncrypt::NobodyToOpenIt | CannotEncrypt::Work => refused("nobody could open the file"),
@@ -119,21 +119,45 @@ fn seal(mut sealer: Sealer, start: &[u8], is_text: bool, input: &mut Input, outp
     }
 }
 
-/// The public keys that a file is encrypted to, and where each comes from.
-fn keys(to: &To) -> Result<(Vec<[u8; 32]>, Vec<String>), Failure> {
+/// The public keys that a file is encrypted to.
+fn keys(to: &To) -> Result<Vec<PublicKey>, Failure> {
     let mut keys = Vec::new();
     for text in &to.recipients {
-        let shown = failure::clean(&String::from_utf8_lossy(text));
+        let shown = failure::brief(&String::from_utf8_lossy(text));
         keys.push(recipient(text).map_err(|why| wrong_call(format!("{shown}: {why}")))?);
     }
     for path in &to.recipient_files {
         keys.extend(recipients(path)?);
     }
     for path in &to.identity_files {
-        keys.extend(secrets(key_files::named(path))?.iter().map(Secret::public));
+        keys.extend(identities(key_files::named(path))?.iter().filter_map(public_of));
     }
-    let names = keys.iter().map(public_text).collect();
-    Ok((keys, names))
+    Ok(keys)
+}
+
+fn for_whom(keys: Vec<PublicKey>) -> Result<Recipients, Failure> {
+    let mut hybrid = Vec::new();
+    let mut old = Vec::new();
+    for key in keys {
+        match key {
+            PublicKey::Hybrid(key) => hybrid.push(key),
+            PublicKey::X25519(key) => old.push(key),
+        }
+    }
+    if old.is_empty() {
+        return Ok(Recipients::Hybrid(hybrid));
+    }
+    if !hybrid.is_empty() {
+        return Err(wrong_call(
+            "some of these keys are of the old kind, `age1...`, and some of the new, `age1pq1...`. Both can't open one file: \
+             through the old ones a quantum computer could read what the new ones protect",
+        ));
+    }
+    if !allows_old_keys(false)? {
+        return Err(refused("AGE_PQC_REQUIRED is set, and these keys are of the old kind, `age1...`"));
+    }
+    warn_of_quantum_computers();
+    Ok(Recipients::X25519(old))
 }
 
 fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
@@ -157,11 +181,19 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
             return Err(wrong_call("this file is encrypted with a passphrase, so leave `-i` out"));
         }
         vec![Identity::Passphrase(passphrase()?)]
-    } else if stanzas.iter().any(|stanza| is_kind(stanza, b"X25519")) && from.identity_files.is_empty() {
+    } else if stanzas.iter().any(is_for_key) && from.identity_files.is_empty() {
         return Err(wrong_call("this file is encrypted to keys. Name the file with your secret key: `-i PATH`"));
     } else {
-        identities(&from.identity_files)?
+        let mut all = Vec::new();
+        for path in &from.identity_files {
+            all.extend(identities(key_files::named(path))?);
+        }
+        all
     };
+    let is_old = stanzas.iter().any(|stanza| is_kind(stanza, b"X25519"));
+    if is_old && !allows_old_keys(true)? {
+        return Err(refused("AGE_PQC_REQUIRED is set, and this file is encrypted to a key of the old kind, `age1...`"));
+    }
     let words = |why: Refused| {
         let others = other_kinds(&stanzas);
         refused(match why {
@@ -179,7 +211,7 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
             return Err(failure);
         }
     };
-    if stanzas.iter().any(|stanza| is_kind(stanza, b"X25519")) {
+    if is_old {
         warn_of_quantum_computers();
     }
     let mut bytes = first.bytes;
@@ -249,13 +281,17 @@ fn is_kind(stanza: &Stanza, kind: &[u8]) -> bool {
     stanza.arguments.first().is_some_and(|name| name == kind)
 }
 
+fn is_for_key(stanza: &Stanza) -> bool {
+    is_kind(stanza, b"X25519") || is_kind(stanza, b"mlkem768x25519")
+}
+
 /// What else could open the file, if this program can't.
 fn other_kinds(stanzas: &[Stanza]) -> String {
     let mut kinds: Vec<String> = Vec::new();
     for stanza in stanzas {
         let Some(name) = stanza.arguments.first() else { continue };
-        let name = failure::clean(&String::from_utf8_lossy(name));
-        if name != "X25519" && !kinds.contains(&name) {
+        let name = failure::brief(&String::from_utf8_lossy(name));
+        if !is_for_key(stanza) && !kinds.contains(&name) {
             kinds.push(name);
         }
     }
@@ -265,6 +301,16 @@ fn other_kinds(stanzas: &[Stanza]) -> String {
     format!("It is encrypted in ways that this program doesn't have, and age or a plugin of it may: {}", kinds.join(", "))
 }
 
+/// Whether age may be used with keys that a quantum computer could find. Whoever set this counts on it here too.
+fn allows_old_keys(decrypts: bool) -> Result<bool, Failure> {
+    match env::var_os("AGE_PQC_REQUIRED").unwrap_or_default().as_encoded_bytes() {
+        b"" | b"ALLOW_INSECURE" => Ok(true),
+        b"ALLOW_ONLY_DECRYPT" => Ok(decrypts),
+        b"YES" => Ok(false),
+        _ => Err(wrong_call("AGE_PQC_REQUIRED is `YES`, `ALLOW_ONLY_DECRYPT` or `ALLOW_INSECURE`")),
+    }
+}
+
 /// With the same words as age, and silent if age is told to be.
 fn warn_of_quantum_computers() {
     if env::var_os("AGE_PQC_WARNINGS").is_none_or(|value| value != QUIET) {
@@ -272,11 +318,12 @@ fn warn_of_quantum_computers() {
     }
 }
 
-fn new_key(output: Option<PathBuf>) -> Result<(), Failure> {
+fn new_key(output: Option<PathBuf>, is_hybrid: bool) -> Result<(), Failure> {
     let secret = random_key().map_err(|_| refused("the system gives no random bytes"))?;
-    let public = public_text(&Secret::new(secret).public());
+    let (secret, public) = new_pair(secret, is_hybrid);
+    let public = public.text();
     let now = SystemTime::UNIX_EPOCH.try_elapsed().map_err(|error| refused(format!("the time can't be read: {error}")))?;
-    let text = format!("# created: {}\n# public key: {public}\n{}\n", date(now.as_secs()), secret_text(&secret));
+    let text = format!("# created: {}\n# public key: {public}\n{secret}\n", date(now.as_secs()));
     let shows_all = output.is_none() && io::stdout().is_terminal();
     match output {
         Some(path) => write_new(&path, text.as_bytes())?,
@@ -289,8 +336,8 @@ fn new_key(output: Option<PathBuf>) -> Result<(), Failure> {
 }
 
 fn public_keys(call: &Call) -> Result<(), Failure> {
-    let secrets = secrets(call.input.as_deref())?;
-    let text: String = secrets.iter().map(|secret| format!("{}\n", public_text(&secret.public()))).collect();
+    let identities = identities(call.input.as_deref())?;
+    let text: String = identities.iter().filter_map(public_of).map(|key| format!("{}\n", key.text())).collect();
     let mut stop = Stop::new();
     let mut output = Output::open(call.output.as_deref(), &mut stop)?;
     let done = output.write(text.as_bytes());

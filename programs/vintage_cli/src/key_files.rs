@@ -2,41 +2,68 @@
 
 use crate::failure::{Failure, clean, note, refused, shown};
 use crate::input::whole;
-use std::path::{Path, PathBuf};
-use vintage::{Identity, Secret};
+use std::path::Path;
+use vintage::{HybridSecret, Identity, Secret};
 
 const PUBLIC: &[u8] = b"age";
+const HYBRID_PUBLIC: &[u8] = b"age1pq";
 const SECRET: &[u8] = b"age-secret-key-";
+const HYBRID_SECRET: &[u8] = b"age-secret-key-pq-";
 const MOST_BYTES: usize = 16 * 1024 * 1024;
 const OTHERS_READ: u32 = 0o044;
 
-pub fn public_text(key: &[u8; 32]) -> String {
-    String::from_utf8_lossy(&keys::text(PUBLIC, key)).into_owned()
+#[derive(Drop)]
+pub enum PublicKey {
+    Hybrid([u8; 1216]),
+    X25519([u8; 32]),
 }
 
-pub fn secret_text(key: &[u8; 32]) -> String {
-    String::from_utf8_lossy(&keys::secret_text(SECRET, key)).into_owned()
+impl PublicKey {
+    pub fn text(&self) -> String {
+        let text = match self {
+            PublicKey::Hybrid(key) => keys::text(HYBRID_PUBLIC, key),
+            PublicKey::X25519(key) => keys::text(PUBLIC, key),
+        };
+        String::from_utf8_lossy(&text).into_owned()
+    }
 }
 
-pub fn recipient(text: &[u8]) -> Result<[u8; 32], String> {
+/// A new secret key as a line of a file, and its public one.
+pub fn new_pair(secret: [u8; 32], is_hybrid: bool) -> (String, PublicKey) {
+    let (prefix, public) = if is_hybrid {
+        (HYBRID_SECRET, PublicKey::Hybrid(HybridSecret::new(secret).public()))
+    } else {
+        (SECRET, PublicKey::X25519(Secret::new(secret).public()))
+    };
+    (String::from_utf8_lossy(&keys::secret_text(prefix, &secret)).into_owned(), public)
+}
+
+pub fn recipient(text: &[u8]) -> Result<PublicKey, String> {
+    if let Some(key) = keys::read(HYBRID_PUBLIC, text).and_then(|key| key.try_into().ok()) {
+        return Ok(PublicKey::Hybrid(key));
+    }
     if let Some(key) = keys::read(PUBLIC, text).and_then(|key| key.try_into().ok()) {
-        return Ok(key);
+        return Ok(PublicKey::X25519(key));
     }
     let text = String::from_utf8_lossy(text);
+    let is_plugins = |rest: &str| !rest.starts_with("pq1") && rest.contains('1');
     Err(if text.starts_with("AGE-SECRET-KEY-") {
         "this is a secret key, and only the public one belongs here. If others saw it, it is no secret any more".to_string()
     } else if text.starts_with("ssh-") {
         "this program doesn't encrypt to SSH keys, but age does".to_string()
-    } else if text.starts_with("age1") && text.len() != 62 {
-        "this is no X25519 key. It may be for a plugin of age, or cut".to_string()
+    } else if text.strip_prefix("age1").is_some_and(is_plugins) {
+        "this key is for a plugin of age, or of a kind that this program doesn't have".to_string()
     } else {
-        "this is no public key, or there is a typing error in it".to_string()
+        "this is no public key, or it was cut, or there is a typing error in it".to_string()
     })
 }
 
-fn secret(text: &[u8]) -> Result<[u8; 32], String> {
+fn identity(text: &[u8]) -> Result<Identity, String> {
+    if let Some(key) = keys::read_secret(HYBRID_SECRET, text).and_then(|key| key.try_into().ok()) {
+        return Ok(Identity::Hybrid(HybridSecret::new(key)));
+    }
     if let Some(key) = keys::read_secret(SECRET, text).and_then(|key| key.try_into().ok()) {
-        return Ok(key);
+        return Ok(Identity::X25519(Secret::new(key)));
     }
     let text = String::from_utf8_lossy(text);
     Err(if text.starts_with("-----BEGIN AGE") || text.starts_with("age-encryption.org/") {
@@ -48,39 +75,40 @@ fn secret(text: &[u8]) -> Result<[u8; 32], String> {
     } else if text.starts_with("age1") {
         "this is a public key, and a secret one is needed".to_string()
     } else {
-        "this is no secret key, or there is a typing error in it".to_string()
+        "this is no secret key, or it was cut, or there is a typing error in it".to_string()
     })
 }
 
+/// `None` for a passphrase, which has none.
+pub fn public_of(identity: &Identity) -> Option<PublicKey> {
+    match identity {
+        Identity::Hybrid(secret) => Some(PublicKey::Hybrid(secret.public())),
+        Identity::X25519(secret) => Some(PublicKey::X25519(secret.public())),
+        Identity::Passphrase(_) => None,
+    }
+}
+
 /// The keys of a file of public ones.
-pub fn recipients(path: &Path) -> Result<Vec<[u8; 32]>, Failure> {
+pub fn recipients(path: &Path) -> Result<Vec<PublicKey>, Failure> {
     let path = named(path);
     let (text, _) = whole(path, MOST_BYTES)?;
     lines(&text, path, recipient)
 }
 
 /// The keys of a file of secret ones. `None` is the standard input.
-pub fn secrets(path: Option<&Path>) -> Result<Vec<Secret>, Failure> {
+pub fn identities(path: Option<&Path>) -> Result<Vec<Identity>, Failure> {
     let (text, file) = whole(path, MOST_BYTES)?;
     if let (Some(path), Some(mode)) = (path, file.mode()) && mode & OTHERS_READ != 0 {
         note(&format!("warning: others on this computer may read {}. `chmod 600` keeps them out", shown(path)));
     }
-    Ok(lines(&text, path, secret)?.into_iter().map(Secret::new).collect())
-}
-
-pub fn identities(paths: &[PathBuf]) -> Result<Vec<Identity>, Failure> {
-    let mut identities = Vec::new();
-    for path in paths {
-        identities.extend(secrets(named(path))?.into_iter().map(Identity::X25519));
-    }
-    Ok(identities)
+    lines(&text, path, identity)
 }
 
 pub fn named(path: &Path) -> Option<&Path> {
     if path == Path::new("-") { None } else { Some(path) }
 }
 
-fn lines(text: &[u8], path: Option<&Path>, read: impl Fn(&[u8]) -> Result<[u8; 32], String>) -> Result<Vec<[u8; 32]>, Failure> {
+fn lines<Key: Drop>(text: &[u8], path: Option<&Path>, read: impl Fn(&[u8]) -> Result<Key, String>) -> Result<Vec<Key>, Failure> {
     let name = path.map_or("the standard input".to_string(), shown);
     let mut keys = Vec::new();
     for (index, line) in text.split(|&byte| byte == b'\n').enumerate() {

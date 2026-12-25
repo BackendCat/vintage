@@ -13,10 +13,12 @@ from kit import AGE_KEYGEN, ENVIRONMENT, PROGRAM, SCRIPT, WORK, at_terminal, che
 
 PIECE = 65536
 keys, recipient = new_key("keys.txt")
+old_keys, old_recipient = new_key("old.txt", "-pq=false")
 content = os.urandom(3 * PIECE + 100)
 plain = written("plain", content)
 status, sealed, _ = vintage("-r", recipient, plain)
 file = written("file.age", sealed)
+old_file = written("old.age", vintage("-r", old_recipient, plain)[1])
 listed = sorted(path.name for path in WORK.iterdir())
 
 
@@ -57,6 +59,14 @@ is_wrong("-r", recipient, plain, "-a", word="more than one input")
 is_wrong("-d", file, word="-i PATH")
 is_wrong("-r", recipient[:-1] + ("q" if recipient[-1] != "q" else "p"), plain, word="typing error")
 is_wrong("-r", recipient[:20], plain, word="cut")
+is_wrong("-r", old_recipient[:20], plain, word="cut")
+is_wrong("-r", "age1yubikey1qwt50d05nh5vutpdzmlg5wn80xq5negm4uj9ghv0snvdd3yysf5yw3rhl3t", plain, word="for a plugin of age")
+is_wrong("-r", recipient, "-r", old_recipient, plain, word="Both can't open one file")
+is_wrong("-e", "-i", old_keys, "-r", recipient, plain, word="Both can't open one file")
+is_wrong("-pq=false", "-r", recipient, plain, word="belong to `keygen`")
+is_wrong("keygen", "-pq=no", word="`true` or `false`")
+is_wrong("keygen", "-y", "-pq=false", keys, word="for a new key")
+is_wrong("-d", old_file, word="-i PATH")
 is_wrong("-r", recipient.upper(), plain, word="no public key")
 is_wrong("-r", keys.read_text().split("\n")[2], plain, word="this is a secret key")
 is_wrong("-r", "ssh-ed25519 AAAA", plain, word="SSH")
@@ -85,13 +95,23 @@ check("a secret key in a file of recipients", (status, "line 3: this is a secret
 status, _, error = vintage("-d", "-i", "recipients", file)
 check("a public key in a file of secret ones", (status, "line 3: this is a public key" in error), (1, True))
 
+both = keys.read_bytes() + old_keys.read_bytes()
+for name, encrypted in ("new", file), ("old", old_file):
+    check(f"a file with keys of both kinds opens the {name} one", vintage("-d", "-i", "-", encrypted, given=both)[:2], (0, content))
+check("the public keys of both kinds", vintage("keygen", "-y", given=both)[:2], (0, f"{recipient}\n{old_recipient}\n".encode()))
+for wrong, encrypted in (old_keys, file), (keys, old_file):
+    status, output, error = vintage("-d", "-i", wrong, encrypted)
+    check("a key of the other kind", (status, output, "none of these keys opens it" in error), (1, b"", True))
+
 made, public = new_key("made.txt")
 check("a new file of keys is for its owner alone", stat.S_IMODE(made.stat().st_mode), 0o600)
 text = made.read_text().split("\n")
 age_in_seconds = time.time() - calendar.timegm(time.strptime(text[0], "# created: %Y-%m-%dT%H:%M:%SZ"))
 check("a new file of keys says when it was made", -2 < age_in_seconds < 60, True)
-check("a new file of keys has the lines of age-keygen", [text[0][:12], text[1], text[2][:16], text[3:]],
-      ["# created: 2", f"# public key: {public}", "AGE-SECRET-KEY-1", [""]])
+check("a new file of keys has the lines of age-keygen", [text[0][:12], text[1], text[2][:19], text[3:]],
+      ["# created: 2", f"# public key: {public}", "AGE-SECRET-KEY-PQ-1", [""]])
+text_of_old = old_keys.read_text().split("\n")
+check("a key of the old kind", (text_of_old[2][:16], old_recipient[:4], len(old_recipient)), ("AGE-SECRET-KEY-1", "age1", 62))
 check("the public key of a file", vintage("keygen", "-y", made)[:2], (0, f"{public}\n".encode()))
 check("the public key of a file, says age-keygen", run(AGE_KEYGEN, "-y", made)[:2], (0, f"{public}\n".encode()))
 status, _, error = vintage("keygen", "-o", made)
@@ -106,8 +126,16 @@ check("only the owner may read them", vintage("-e", "-i", made, plain)[2], "")
 status, _, error = run(PROGRAM, "-r", recipient, plain)
 check("silent", error, "")
 ENVIRONMENT.pop("AGE_PQC_WARNINGS")
-check("the warning when encrypting", "quantum" in vintage("-r", recipient, plain)[2])
-check("the warning when decrypting", "quantum" in vintage("-d", "-i", keys, file)[2])
+check("the warning when encrypting", "quantum" in vintage("-r", old_recipient, plain)[2])
+check("the warning when decrypting", "quantum" in vintage("-d", "-i", old_keys, old_file)[2])
+check("no warning when encrypting", vintage("-r", recipient, plain)[2], "")
+check("no warning when decrypting", vintage("-d", "-i", keys, file)[2], "")
+for value, encrypts, decrypts in ("YES", 1, 1), ("ALLOW_ONLY_DECRYPT", 1, 0), ("ALLOW_INSECURE", 0, 0), ("NO", 2, 2):
+    ENVIRONMENT["AGE_PQC_REQUIRED"] = value
+    statuses = [vintage("-r", old_recipient, plain)[0], vintage("-d", "-i", old_keys, old_file)[0]]
+    check(f"keys of the old kind with AGE_PQC_REQUIRED={value}", statuses, [encrypts, decrypts])
+    check(f"keys of the new kind with AGE_PQC_REQUIRED={value}", vintage("-d", "-i", keys, file)[:2], (0, content))
+ENVIRONMENT.pop("AGE_PQC_REQUIRED")
 ENVIRONMENT["AGE_PQC_WARNINGS"] = "SILENCE_I_KNOW_ITS_NOT_SAFE"
 leaves_nothing("keys")
 

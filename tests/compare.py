@@ -12,8 +12,7 @@ seed = int(os.environ.get("VINTAGE_SEED", random.randrange(2**32)))
 print(f"VINTAGE_SEED={seed}")
 chance = random.Random(seed)
 
-keys, recipient = new_key("keys.txt", *[option for option in os.environ.get("VINTAGE_KEYGEN", "").split()])
-other_keys, other_recipient = new_key("other.txt")
+KINDS = {"MLKEM768-X25519": [], "X25519": ["-pq=false"]}
 sizes = [0, 1, 15, 16, 17, 47, 48, 49, 63, 64, 65]
 sizes += [pieces * PIECE + more for pieces in (1, 2, 3) for more in (-17, -16, -15, -1, 0, 1, 15, 16, 17)]
 sizes += [chance.randrange(5 * PIECE) for _ in range(25)]
@@ -37,25 +36,28 @@ def in_parts(arguments, content):
     return process.wait(), output
 
 
-for size in sizes:
-    content = chance.randbytes(size)
-    file = written("content", content)
-    for form in ([], ["--armor"]):
-        what = f"{size} bytes{' as text' if form else ''}"
-        status, sealed, error = vintage(*form, "-r", recipient, "-r", other_recipient, file)
-        check(f"{what}: encrypted ({error})", status, 0)
-        path = written("ours.age", sealed)
-        for name, program in ("age", AGE), ("rage", RAGE), ("this program", PROGRAM):
-            check(f"{what}: {name} reads it", run(program, "-d", "-i", keys, path)[:2], (0, content))
-        check(f"{what}: the other key reads it", vintage("-d", "-i", other_keys, path)[:2], (0, content))
-        for name, program in ("age", AGE), ("rage", RAGE):
-            status, sealed, error = run(program, *form, "-r", other_recipient, "-r", recipient, file)
-            check(f"{what}: {name} encrypts ({error})", status, 0)
-            check(f"{what}: this program reads what {name} wrote", vintage("-d", "-i", keys, given=sealed)[:2], (0, content))
-        status, sealed = in_parts([PROGRAM, *form, "-r", recipient], content)
-        check(f"{what}: encrypted in parts", status, 0)
-        check(f"{what}: decrypted in parts", in_parts([PROGRAM, "-d", "-i", keys], sealed), (0, content))
-        check(f"{what}: age reads what was encrypted in parts", run(AGE, "-d", "-i", keys, given=sealed)[:2], (0, content))
+for kind, options in KINDS.items():
+    keys, recipient = new_key(f"{kind}.txt", *options)
+    other_keys, other_recipient = new_key(f"other-{kind}.txt", *options)
+    for size in sizes:
+        content = chance.randbytes(size)
+        file = written("content", content)
+        for form in ([], ["--armor"]):
+            what = f"{kind}, {size} bytes{' as text' if form else ''}"
+            status, sealed, error = vintage(*form, "-r", recipient, "-r", other_recipient, file)
+            check(f"{what}: encrypted ({error})", status, 0)
+            path = written("ours.age", sealed)
+            for name, program in ("age", AGE), ("rage", RAGE), ("this program", PROGRAM):
+                check(f"{what}: {name} reads it", run(program, "-d", "-i", keys, path)[:2], (0, content))
+            check(f"{what}: the other key reads it", vintage("-d", "-i", other_keys, path)[:2], (0, content))
+            for name, program in ("age", AGE), ("rage", RAGE):
+                status, sealed, error = run(program, *form, "-r", other_recipient, "-r", recipient, file)
+                check(f"{what}: {name} encrypts ({error})", status, 0)
+                check(f"{what}: this program reads what {name} wrote", vintage("-d", "-i", keys, given=sealed)[:2], (0, content))
+            status, sealed = in_parts([PROGRAM, *form, "-r", recipient], content)
+            check(f"{what}: encrypted in parts", status, 0)
+            check(f"{what}: decrypted in parts", in_parts([PROGRAM, "-d", "-i", keys], sealed), (0, content))
+            check(f"{what}: age reads what was encrypted in parts", run(AGE, "-d", "-i", keys, given=sealed)[:2], (0, content))
 
 word = "a pass phrase, \u043f\u0430\u0440\u043e\u043b\u044c".encode()
 content = chance.randbytes(2 * PIECE + 5)

@@ -9,7 +9,7 @@ pub const USAGE: &str = "\
 usage: vintage [--encrypt] (-r RECIPIENT | -R PATH)... [--armor] [-o OUTPUT] [INPUT]
        vintage [--encrypt] --passphrase [--armor] [-o OUTPUT] [INPUT]
        vintage --decrypt [-i PATH]... [--max-work-factor N] [-o OUTPUT] [INPUT]
-       vintage keygen [-o OUTPUT]
+       vintage keygen [-pq=false] [-o OUTPUT]
        vintage keygen -y [-o OUTPUT] [INPUT]
 
 Encrypts and decrypts files in the format of age (https://age-encryption.org). INPUT is the standard input if it isn't given
@@ -20,7 +20,8 @@ or is `-`, and OUTPUT is the standard output. Options stand before INPUT.
   -o, --output OUTPUT         write to this file. Its old content stays until the new one is whole
   -a, --armor                 write text that mail and a clipboard leave as it is
   -p, --passphrase            encrypt with a passphrase, which you type twice
-  -r, --recipient RECIPIENT   encrypt to this public key, `age1...`. Can be repeated
+  -r, --recipient RECIPIENT   encrypt to this public key, `age1pq1...` or `age1...`. Can be
+                              repeated
   -R, --recipients-file PATH  encrypt to the public keys in this file. Can be repeated
   -i, --identity PATH         use the secret keys in this file. Can be repeated. With --encrypt, encrypt to them
       --max-work-factor N     take passphrases that cost up to 2^N rounds of scrypt and 2^N KiB of memory. N is 20 if it isn't
@@ -28,7 +29,11 @@ or is `-`, and OUTPUT is the standard output. Options stand before INPUT.
       --version               print the version
   -h, --help                  print this
   keygen                      make a new key. An OUTPUT that is there is never replaced
+  keygen -pq=false            make a key of the old kind, X25519 alone, for programs that don't know the new one
   keygen -y                   print the public keys of the secret ones in INPUT
+
+A key that `keygen` makes is for MLKEM768-X25519, so that a quantum computer can't open what is encrypted now either. Its
+public key has 1959 letters. One file is for keys of the new kind or of the old, and not for both.
 
 A file of keys has one in each line. Empty lines and lines that start with `#` don't count. `-` is the standard input.
 No secret is taken as an argument, since other programs can see those. A passphrase is typed at the terminal, which has to
@@ -51,7 +56,7 @@ pub enum Request {
     Version,
     Encrypt(Call, To),
     Decrypt(Call, From),
-    NewKey { output: Option<PathBuf> },
+    NewKey { output: Option<PathBuf>, is_hybrid: bool },
     PublicKeys(Call),
 }
 
@@ -88,6 +93,7 @@ struct Options {
     recipient_files: Vec<PathBuf>,
     identity_files: Vec<PathBuf>,
     most_work: Option<u8>,
+    is_hybrid: Option<bool>,
 }
 
 /// Or what is wrong with the call.
@@ -134,6 +140,14 @@ impl Options {
             None => (name, None),
         };
         let shown = String::from_utf8_lossy(name).into_owned();
+        if name == b"pq" {
+            self.is_hybrid = Some(match given {
+                None | Some(b"true") => true,
+                Some(b"false") => false,
+                Some(_) => return Err("`pq` is `true` or `false`".to_string()),
+            });
+            return Ok(());
+        }
         let flag = match name {
             b"e" | b"encrypt" => Some(&mut self.encrypts),
             b"d" | b"decrypt" => Some(&mut self.decrypts),
@@ -184,20 +198,23 @@ impl Options {
         if self.encrypts || self.decrypts || self.is_text || self.has_passphrase || self.has_recipients()
             || !self.identity_files.is_empty() || self.most_work.is_some()
         {
-            return Err("`keygen` takes only `-o` and `-y`".to_string());
+            return Err("`keygen` takes only `-o`, `-y` and `-pq=false`".to_string());
         }
         if self.prints_public {
+            if self.is_hybrid.is_some() {
+                return Err("`-pq` is for a new key, and `-y` for one that is there".to_string());
+            }
             return Ok(Request::PublicKeys(call));
         }
         if call.input.is_some() {
             return Err("`keygen` takes an input only with `-y`".to_string());
         }
-        Ok(Request::NewKey { output: call.output })
+        Ok(Request::NewKey { output: call.output, is_hybrid: self.is_hybrid.unwrap_or(true) })
     }
 
     fn files(self, call: Call) -> Result<Request, String> {
-        if self.prints_public {
-            return Err("`-y` belongs to `keygen`".to_string());
+        if self.prints_public || self.is_hybrid.is_some() {
+            return Err("`-y` and `-pq` belong to `keygen`".to_string());
         }
         if self.encrypts && self.decrypts {
             return Err("`--encrypt` and `--decrypt` can't stand together".to_string());

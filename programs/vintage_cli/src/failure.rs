@@ -33,6 +33,11 @@ pub fn clean(text: &str) -> String {
     text.chars().map(|character| if character.is_control() { '?' } else { character }).collect()
 }
 
+/// Enough of a long text to know it by.
+pub fn brief(text: &str) -> String {
+    if text.chars().count() <= 80 { clean(text) } else { format!("{}[...]", clean(&text.chars().take(40).collect::<String>())) }
+}
+
 /// For a person, beside the output, which a program may read. Whoever doesn't read it loses nothing that the status says.
 pub fn note(text: &str) {
     let _ = writeln!(io::stderr(), "vintage: {text}");
