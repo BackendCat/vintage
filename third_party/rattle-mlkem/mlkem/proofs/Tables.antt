@@ -1,0 +1,81 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Tables ⦃this_target : ThisTarget⦄ where
+
+-- Facts about ntt.rt's constant tables, by computation.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.mlkem.crate.proofs.Lemmas use all_lt, all_lt-at
+from Rattle.mlkem.crate.contracts use ntt-ZETA_BIT_REV_TIMES_R-value, ntt-ZETA_TWO_TIMES_BIT_REV_PLUS_1_TIMES_R-value
+from native.Bits use test_bit
+from Rattle.mlkem.specs use gamma_at, zeta_at
+
+pub zeta_lt_q {𝓁} : (k v : ℕ) → get_elem? (ntt-ZETA_BIT_REV_TIMES_R-value {𝓁}) k ≡ Some v → v < 3329
+unfolding all_lt
+zeta_lt_q k v at = all_lt-at (ntt-ZETA_BIT_REV_TIMES_R-value {𝓁}) 3329 k v refl at
+
+-- Each entry of ZETA_BIT_REV_TIMES_R, times R⁻¹ = 169, is ζ^BitRev₇(k) mod q: the table holds
+-- (ζ^BitRev₇(k) · R) mod q, as its comment says. Checked by computation.
+unfoldable pub zetas_ok : List ℕ → ℕ → Bool
+zetas_ok [] k = true
+zetas_ok (x ∷ xs) k = eqb ((x * 169) % 3329) (zeta_at k) && zetas_ok xs (suc k)
+
+pub zetas_ok-at : (xs : List ℕ) (k0 k v : ℕ) → zetas_ok xs k0 ≡ true → get_elem? xs k ≡ Some v
+  → (v * 169) % 3329 ≡ zeta_at (k0 + k)
+unfolding zetas_ok
+zetas_ok-at [] k0 k v ok at = absurd (grind_qf only (at))
+zetas_ok-at (x ∷ xs) k0 zero v ok at =
+  let e : eqb ((x * 169) % 3329) (zeta_at k0) ≡ true = grind_qf only (ok) in
+  let xv : x ≡ v = grind_qf only (at) in
+  let e0 : k0 ≡ k0 + 0 = omega in
+  rw (← xv) (grind e) ∙ ap zeta_at e0
+zetas_ok-at (x ∷ xs) k0 (suc k) v ok at =
+  let e1 : suc k0 + k ≡ k0 + suc k = omega in
+  zetas_ok-at xs (suc k0) k v (grind_qf only (ok)) at ∙ ap zeta_at e1
+
+pub zetas-table {𝓁} : zetas_ok (ntt-ZETA_BIT_REV_TIMES_R-value {𝓁}) 0 ≡ true
+unfolding zetas_ok zeta_at test_bit
+zetas-table = refl
+
+pub zeta_twiddle {𝓁} : (k v : ℕ) → get_elem? (ntt-ZETA_BIT_REV_TIMES_R-value {𝓁}) k ≡ Some v → (v * 169) % 3329 ≡ zeta_at k
+zeta_twiddle k v at =
+  let e : 0 + k ≡ k = omega in
+  zetas_ok-at (ntt-ZETA_BIT_REV_TIMES_R-value {𝓁}) 0 k v (zetas-table {𝓁}) at ∙ ap zeta_at e
+
+-- Each entry of ZETA_TWO_TIMES_BIT_REV_PLUS_1_TIMES_R, times R⁻¹, is γ_i = ζ^(2·BitRev₇(i) + 1) mod q.
+unfoldable pub gammas_ok : List ℕ → ℕ → Bool
+gammas_ok [] k = true
+gammas_ok (x ∷ xs) k = eqb ((x * 169) % 3329) (gamma_at k) && gammas_ok xs (suc k)
+
+pub gammas_ok-at : (xs : List ℕ) (k0 k v : ℕ) → gammas_ok xs k0 ≡ true → get_elem? xs k ≡ Some v
+  → (v * 169) % 3329 ≡ gamma_at (k0 + k)
+unfolding gammas_ok
+gammas_ok-at [] k0 k v ok at = absurd (grind_qf only (at))
+gammas_ok-at (x ∷ xs) k0 zero v ok at =
+  let e : eqb ((x * 169) % 3329) (gamma_at k0) ≡ true = grind_qf only (ok) in
+  let xv : x ≡ v = grind_qf only (at) in
+  let e0 : k0 ≡ k0 + 0 = omega in
+  rw (← xv) (grind e) ∙ ap gamma_at e0
+gammas_ok-at (x ∷ xs) k0 (suc k) v ok at =
+  let e1 : suc k0 + k ≡ k0 + suc k = omega in
+  gammas_ok-at xs (suc k0) k v (grind_qf only (ok)) at ∙ ap gamma_at e1
+
+pub gammas-table {𝓁} : gammas_ok (ntt-ZETA_TWO_TIMES_BIT_REV_PLUS_1_TIMES_R-value {𝓁}) 0 ≡ true
+unfolding gammas_ok gamma_at test_bit
+gammas-table = refl
+
+pub gamma_twiddle {𝓁} : (k v : ℕ) → get_elem? (ntt-ZETA_TWO_TIMES_BIT_REV_PLUS_1_TIMES_R-value {𝓁}) k ≡ Some v
+  → (v * 169) % 3329 ≡ gamma_at k
+gamma_twiddle k v at =
+  let e : 0 + k ≡ k = omega in
+  gammas_ok-at (ntt-ZETA_TWO_TIMES_BIT_REV_PLUS_1_TIMES_R-value {𝓁}) 0 k v (gammas-table {𝓁}) at ∙ ap gamma_at e

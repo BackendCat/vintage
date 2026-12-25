@@ -1,0 +1,53 @@
+//! The key schedule of HPKE, RFC 9180, in its base mode, for one text.
+
+use kdf::hmac_sha256;
+
+ghost { from Rattle.kdf.specs.Hmac use hmac };
+
+const SUITE: [u8; 17] = *b"HPKE-v1HPKE\x64\x7a\x00\x01\x00\x03";
+
+/// Both are good for one text only.
+pub fn key_and_nonce(shared: &[u8; 32], info: &[u8]) -> ([u8; 32], [u8; 12])
+    ensures { (result.0 ≡ specs.key shared.now info.now) × (result.1 ≡ specs.nonce shared.now info.now) }
+{
+    let context = context(info);
+    let schedule = extracted(shared, b"secret", &[]);
+    let key = expanded(&schedule, 32, b"key", &context);
+    let mut nonce = [0; 12];
+    nonce.copy_from_slice(&expanded(&schedule, 12, b"base_nonce", &context)[..12]);
+    (key, nonce)
+}
+
+fn context(info: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.context info.now }
+{
+    let mut context = Vec::with_capacity(65);
+    context.push(0);
+    context.extend_from_slice(&extracted(&[], b"psk_id_hash", &[]));
+    context.extend_from_slice(&extracted(&[], b"info_hash", info));
+    context
+}
+
+fn extracted(salt: &[u8], label: &[u8], secret: &[u8]) -> [u8; 32]
+    ensures { result ≡ hmac salt.now (specs.SUITE ++ label.now ++ secret.now) }
+{
+    let mut message = Vec::with_capacity(64);
+    message.extend_from_slice(&SUITE);
+    message.extend_from_slice(label);
+    message.extend_from_slice(secret);
+    hmac_sha256(salt, &message)
+}
+
+/// The first 32 bytes, of which `length` count.
+fn expanded(schedule: &[u8; 32], length: u8, label: &[u8], context: &[u8]) -> [u8; 32]
+    ensures { result ≡ hmac schedule.now ([ 0, length ] ++ specs.SUITE ++ label.now ++ context.now ++ [ 1 ]) }
+{
+    let mut message = Vec::with_capacity(128);
+    message.push(0);
+    message.push(length);
+    message.extend_from_slice(&SUITE);
+    message.extend_from_slice(label);
+    message.extend_from_slice(context);
+    message.push(1);
+    hmac_sha256(schedule, &message)
+}

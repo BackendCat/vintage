@@ -1,0 +1,93 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.fips202.specs.Fips202 use shake256
+from Rattle.fips203.specs.Fips203 use Decaps_internal, KeyGen_internal, ML_KEM_768
+from Rattle.hybrid.crate.needs use
+    hpke-expanded-returns-goal, impl-Secret-new-invariant_of-result-goal, impl-Secret-receive-returns-goal
+from Rattle.hybrid.specs use SUITE, combined, curve_secret, expanded, lattice_keys, public_key, shared_by_owner
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.mlkem.specs use dk_accepted
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from RattleGenerated.Prelude use None, Some
+from native.List use drop, drop-append, drop-length, drop-take, elements, length, length-replicate, lengths, replicate, take, take-take
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
+
+-- The first 64 bytes, cut in two, are the two seeds of the lattice's key.
+two_seeds : (all : List ℕ)
+  → KeyGen_internal ML_KEM_768 (take 32 (take 64 all)) (drop 32 (take 64 all))
+    ≡ KeyGen_internal ML_KEM_768 (take 32 all) (take 32 (drop 32 all))
+two_seeds all = λ i. KeyGen_internal ML_KEM_768 (take-take 32 64 all i) (drop-take 32 64 all i)
+
+after : (n : ℕ) (front back : List ℕ) → length front ≡ n → drop n (front ++ back) ≡ back
+after n front back is = subst (λ k. drop k (front ++ back) ≡ back) is (grind (lengths, elements, drop-append (length front) front back, drop-length front))
+
+pub impl-Secret-new-invariant_of-result {𝓁} : impl-Secret-new-invariant_of-result-goal {𝓁}
+impl-Secret-new-invariant_of-result known =
+    let seed = known.args.seed in
+    let all = known.borrow-shake256.new in
+    let is_expanded : all ≡ expanded seed =
+      known.shake256.ensures.value ∙ ap (λ n. shake256 seed n) (length-replicate 96 0) in
+    let front : known.borrow-copy_from_slice.new ≡ take 64 all =
+      known.copy_from_slice.ensures.value ∙ grind only (with_lists, known.index.ensures.value) in
+    let back : known.borrow-copy_from_slice-2.new ≡ drop 64 all =
+      known.copy_from_slice-2.ensures.value ∙ grind only (with_lists, known.index-2.ensures.value) in
+    let keys : (known.borrow-generate_768.new, known.borrow-generate_768-2.new) ≡ lattice_keys seed =
+      known.generate_768.ensures.value
+      ∙ ap (λ s. KeyGen_internal ML_KEM_768 (take 32 s) (drop 32 s)) front
+      ∙ two_seeds all
+      ∙ ap (λ a. KeyGen_internal ML_KEM_768 (take 32 a) (take 32 (drop 32 a))) is_expanded in
+    let curve : known.borrow-copy_from_slice-2.new ≡ curve_secret seed = back ∙ ap (λ a. drop 64 a) is_expanded in
+    let share : known.on_curve.result ≡ rfc.x25519 (curve_secret seed) rfc.basepoint =
+      known.on_curve.ensures.value ∙ ap (λ s. rfc.x25519 s rfc.basepoint) curve in
+    let public : known.joined-public.result ≡ public_key seed =
+      known.joined-public.ensures.value ∙ (λ i. (keys i).0 ++ share i) in
+    let from_public : drop 1184 known.joined-public.result ≡ known.on_curve.result =
+      ap (λ l. drop 1184 l) known.joined-public.ensures.value
+      ∙ after 1184 known.borrow-generate_768.new known.on_curve.result known.ranges-returned-lattice_public.lattice_public-length in
+    record { expanded = (ap (λ k. k.1) keys, curve, public); share = from_public ∙ share }
+
+pub impl-Secret-receive-returns {𝓁} : impl-Secret-receive-returns-goal {𝓁}
+impl-Secret-receive-returns known =
+    let seed = known.args.self.now.seed in
+    let sent = known.args.sent.now in
+    let made = known.ranges.self-invariant.expanded in
+    let to_lattice : known.borrow-copy_from_slice.new ≡ take 1088 sent =
+      known.copy_from_slice.ensures.value ∙ grind only (with_lists, known.index.ensures.value) in
+    let share : known.last_32-share.result ≡ drop 1088 sent = known.last_32-share.ensures.value in
+    let accepted : dk_accepted ML_KEM_768 (lattice_keys seed).1 ≡ true =
+      ap (λ k. dk_accepted ML_KEM_768 k) (sym made.0) ∙ sym known.decapsulate_768.ensures.checked ∙ known.if-not-decapsulate_768.is in
+    let from_curve : known.borrow-ecdh.new ≡ rfc.x25519 (curve_secret seed) (drop 1088 sent) =
+      known.ecdh.ensures.as_written ∙ (λ i. rfc.x25519 (made.1 i) (share i)) in
+    let from_lattice : known.borrow-decapsulate_768.new ≡ Decaps_internal ML_KEM_768 (lattice_keys seed).1 (take 1088 sent) =
+      known.decapsulate_768.ensures.decapsulated known.if-not-decapsulate_768.is
+      ∙ (λ i. Decaps_internal ML_KEM_768 (made.0 i) (to_lattice i)) in
+    let public : known.last_32.result ≡ rfc.x25519 (curve_secret seed) rfc.basepoint =
+      known.last_32.ensures.value ∙ known.ranges.self-invariant.share in
+    ((accepted,
+      λ zero. apart (sym known.if-not-ecdh.is ∙ known.ecdh.ensures.zero.1 (from_curve ∙ zero))),
+     known.combined.ensures.value ∙ (λ i. combined (from_lattice i) (from_curve i) (share i) (public i)))
+  where
+    apart : true ≡ false → ⊥
+    apart is = grind only is
+
+pub hpke-expanded-returns {𝓁} : hpke-expanded-returns-goal {𝓁}
+hpke-expanded-returns known =
+    let start : known.borrow-push-2.new ≡ [ 0, known.args.length ] =
+      grind only (known.push-2.ensures.value, known.push.ensures.value, known.with_capacity-message.ensures.value) in
+    let suite : known.borrow-extend_from_slice.new ≡ [ 0, known.args.length ] ++ SUITE =
+      equal_appends known.extend_from_slice.ensures.value ∙ ap (λ l. l ++ SUITE) start in
+    let label : known.borrow-extend_from_slice-2.new ≡ [ 0, known.args.length ] ++ SUITE ++ known.args.label.now =
+      equal_appends known.extend_from_slice-2.ensures.value ∙ ap (λ l. l ++ known.args.label.now) suite in
+    let context : known.borrow-extend_from_slice-3.new ≡ [ 0, known.args.length ] ++ SUITE ++ known.args.label.now ++ known.args.context.now =
+      equal_appends known.extend_from_slice-3.ensures.value ∙ ap (λ l. l ++ known.args.context.now) label in
+    let message : known.deref.result.now ≡ [ 0, known.args.length ] ++ SUITE ++ known.args.label.now ++ known.args.context.now ++ [ 1 ] =
+      grind only (known.deref.ensures.value) ∙ known.push-3.ensures.value ∙ ap (λ l. l ++ [ 1 ]) context in
+    known.hmac_sha256.ensures.value ∙ ap (λ m. hmac known.args.schedule.now m) message

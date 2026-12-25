@@ -1,0 +1,115 @@
+// Ported from SymCrypt, SymCRust/src/sha3/{sha3_variants,shake_variants}.rs
+// (feature/verifiedcrypto, c2e575a). Copyright (c) Microsoft Corporation. Licensed under the
+// MIT license. Modified for Rattle, 2026-12-19: see docs/PORTING.md.
+
+//! SHA-3 and SHAKE (FIPS 202), ported from SymCrypt's portable Rust.
+//!
+//! SymCrypt picks a variant through traits with associated constants and const generics.
+//! Here each variant is a constructor of `KeccakState` with its rate and padding byte, and
+//! the one-shot functions follow `OneShotSha3::hash` and `OneShotShake::xof`.
+//!
+//! The one-shot functions are proved to compute the twin's (`fips202/specs/Fips202.antt`), and
+//! the constructors to give a state that has absorbed nothing, whose output is the twin's
+//! KECCAK[c] at their rate and padding byte: `specs.output 136 31 m n` is `fips.shake256 m n`
+//! by `output-shake256` in `specs/Lemmas/Output.antt`, and so on for the others.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod sponge;
+
+pub use sponge::KeccakState;
+
+ghost { use Rattle.fips202.specs.Fips202 as fips };
+
+pub const SHA3_PADDING_VALUE: u8 = 0x06;
+pub const SHAKE_PADDING_VALUE: u8 = 0x1f;
+
+// Rates (BLOCK_SIZE) and digest sizes (RESULT_SIZE) of the variants.
+pub const SHA3_224_BLOCK_SIZE: u32 = 144;
+pub const SHA3_256_BLOCK_SIZE: u32 = 136;
+pub const SHA3_384_BLOCK_SIZE: u32 = 104;
+pub const SHA3_512_BLOCK_SIZE: u32 = 72;
+pub const SHAKE128_BLOCK_SIZE: u32 = 168;
+pub const SHAKE256_BLOCK_SIZE: u32 = 136;
+
+impl KeccakState {
+    pub fn sha3_224() -> KeccakState
+        ensures { specs.Absorbed result [] }
+        ensures variant { (result.input_block_size ≡ 144) × (result.padding_value ≡ 6) }
+    { KeccakState::new(SHA3_224_BLOCK_SIZE, SHA3_PADDING_VALUE) }
+    pub fn sha3_256() -> KeccakState
+        ensures { specs.Absorbed result [] }
+        ensures variant { (result.input_block_size ≡ 136) × (result.padding_value ≡ 6) }
+    { KeccakState::new(SHA3_256_BLOCK_SIZE, SHA3_PADDING_VALUE) }
+    pub fn sha3_384() -> KeccakState
+        ensures { specs.Absorbed result [] }
+        ensures variant { (result.input_block_size ≡ 104) × (result.padding_value ≡ 6) }
+    { KeccakState::new(SHA3_384_BLOCK_SIZE, SHA3_PADDING_VALUE) }
+    pub fn sha3_512() -> KeccakState
+        ensures { specs.Absorbed result [] }
+        ensures variant { (result.input_block_size ≡ 72) × (result.padding_value ≡ 6) }
+    { KeccakState::new(SHA3_512_BLOCK_SIZE, SHA3_PADDING_VALUE) }
+    pub fn shake128() -> KeccakState
+        ensures { specs.Absorbed result [] }
+        ensures variant { (result.input_block_size ≡ 168) × (result.padding_value ≡ 31) }
+    { KeccakState::new(SHAKE128_BLOCK_SIZE, SHAKE_PADDING_VALUE) }
+    pub fn shake256() -> KeccakState
+        ensures { specs.Absorbed result [] }
+        ensures variant { (result.input_block_size ≡ 136) × (result.padding_value ≡ 31) }
+    { KeccakState::new(SHAKE256_BLOCK_SIZE, SHAKE_PADDING_VALUE) }
+}
+
+/// SHA3-224 of `data`, into `output`.
+pub fn sha3_224(data: &[u8], output: &mut [u8; 28])
+    ensures { output.new ≡ fips.sha3_224 data.now }
+{
+    let mut state = KeccakState::sha3_224();
+    state.append(data);
+    state.extract(output, true);
+}
+
+/// SHA3-256 of `data`, into `output`.
+pub fn sha3_256(data: &[u8], output: &mut [u8; 32])
+    ensures { output.new ≡ fips.sha3_256 data.now }
+{
+    let mut state = KeccakState::sha3_256();
+    state.append(data);
+    state.extract(output, true);
+}
+
+/// SHA3-384 of `data`, into `output`.
+pub fn sha3_384(data: &[u8], output: &mut [u8; 48])
+    ensures { output.new ≡ fips.sha3_384 data.now }
+{
+    let mut state = KeccakState::sha3_384();
+    state.append(data);
+    state.extract(output, true);
+}
+
+/// SHA3-512 of `data`, into `output`.
+pub fn sha3_512(data: &[u8], output: &mut [u8; 64])
+    ensures { output.new ≡ fips.sha3_512 data.now }
+{
+    let mut state = KeccakState::sha3_512();
+    state.append(data);
+    state.extract(output, true);
+}
+
+/// The first `output.len()` bytes of SHAKE128 of `data`, into `output`.
+pub fn shake128(data: &[u8], output: &mut [u8])
+    ensures { output.new ≡ fips.shake128 data.now (length output.old) }
+{
+    let mut state = KeccakState::shake128();
+    state.append(data);
+    state.extract(output, true);
+}
+
+/// The first `output.len()` bytes of SHAKE256 of `data`, into `output`.
+pub fn shake256(data: &[u8], output: &mut [u8])
+    ensures { output.new ≡ fips.shake256 data.now (length output.old) }
+{
+    let mut state = KeccakState::shake256();
+    state.append(data);
+    state.extract(output, true);
+}

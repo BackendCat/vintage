@@ -1,0 +1,138 @@
+//! MLKEM768-X25519: a secret for the owner of a public key, from a lattice and a curve at once, and the key and nonce that
+//! HPKE makes of it.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod hpke;
+
+use mlkem::{decapsulate_768, encapsulate_768, generate_768};
+use sha3::{sha3_256, shake256};
+use x25519::{ecdh, secret_to_public};
+
+pub use hpke::key_and_nonce;
+
+/// The length of a public key.
+pub const PUBLIC: usize = 1216;
+/// The length of what is sent to the owner of the key.
+pub const SENT: usize = 1120;
+
+ghost { from native.List use drop };
+ghost { use Rattle.rfc7748.specs.Rfc7748 as rfc };
+
+const LATTICE_PUBLIC: usize = 1184;
+const LATTICE_SENT: usize = 1088;
+
+/// A secret key, with all that is made from it.
+#[derive(Drop)]
+pub struct Secret {
+    seed: [u8; 32],
+    lattice: [u8; 2400],
+    curve: [u8; 32],
+    public: [u8; PUBLIC],
+    ghost expanded: {
+        (lattice ≡ (specs.lattice_keys seed).1) × (curve ≡ specs.curve_secret seed) × (public ≡ specs.public_key seed)
+    },
+    ghost share: { drop 1184 public ≡ rfc.x25519 (specs.curve_secret seed) rfc.basepoint },
+}
+
+impl Secret {
+    pub fn new(seed: [u8; 32]) -> Secret
+        ensures { result.seed ≡ seed }
+    {
+        let mut expanded = [0; 96];
+        shake256(&seed, &mut expanded);
+        let mut lattice_seed = [0; 64];
+        lattice_seed.copy_from_slice(&expanded[..64]);
+        let mut curve = [0; 32];
+        curve.copy_from_slice(&expanded[64..]);
+        let mut lattice_public = [0; LATTICE_PUBLIC];
+        let mut lattice = [0; 2400];
+        generate_768(&lattice_seed, &mut lattice_public, &mut lattice);
+        let public = joined(&lattice_public, &on_curve(&curve));
+        Secret { seed, lattice, curve, public }
+    }
+
+    pub fn public(&self) -> [u8; PUBLIC]
+        ensures { result ≡ specs.public_key self.now.seed }
+    {
+        self.public
+    }
+
+    /// The secret that the sender has too, if they made `sent` for this key. For any other `sent` it is one that nobody
+    /// has. `None` if every owner of a key would get the same.
+    pub fn receive(&self, sent: &[u8; SENT]) -> Option<[u8; 32]>
+        ensures { specs.Receives self.now.seed sent.now result }
+    {
+        let mut to_lattice = [0; LATTICE_SENT];
+        to_lattice.copy_from_slice(&sent[..LATTICE_SENT]);
+        let share = last_32(sent);
+        let mut from_lattice = [0; 32];
+        let mut from_curve = [0; 32];
+        if !decapsulate_768(&self.lattice, &to_lattice, &mut from_lattice) || !ecdh(&mut from_curve, &self.curve, &share) {
+            return None;
+        }
+        Some(combined(&from_lattice, &from_curve, &share, &last_32(&self.public)))
+    }
+}
+
+/// What to send to the owner of the key, and the secret for both. `message` and `own` are drawn for this one use.
+/// `None` if this is no proper public key.
+pub fn send(public: &[u8; PUBLIC], message: &[u8; 32], own: &[u8; 32]) -> Option<([u8; SENT], [u8; 32])>
+    ensures { specs.Sends public.now message.now own.now result }
+{
+    let mut lattice_public = [0; LATTICE_PUBLIC];
+    lattice_public.copy_from_slice(&public[..LATTICE_PUBLIC]);
+    let curve_public = last_32(public);
+    let mut to_lattice = [0; LATTICE_SENT];
+    let mut from_lattice = [0; 32];
+    let mut from_curve = [0; 32];
+    if !encapsulate_768(&lattice_public, message, &mut to_lattice, &mut from_lattice)
+        || !ecdh(&mut from_curve, own, &curve_public)
+    {
+        return None;
+    }
+    let share = on_curve(own);
+    Some((joined(&to_lattice, &share), combined(&from_lattice, &from_curve, &share, &curve_public)))
+}
+
+fn combined(from_lattice: &[u8; 32], from_curve: &[u8; 32], share: &[u8; 32], public: &[u8; 32]) -> [u8; 32]
+    ensures { result ≡ specs.combined from_lattice.now from_curve.now share.now public.now }
+{
+    let mut all = Vec::with_capacity(134);
+    all.extend_from_slice(from_lattice);
+    all.extend_from_slice(from_curve);
+    all.extend_from_slice(share);
+    all.extend_from_slice(public);
+    all.extend_from_slice(b"\\.//^\\");
+    let mut combined = [0; 32];
+    sha3_256(&all, &mut combined);
+    combined
+}
+
+fn on_curve(secret: &[u8; 32]) -> [u8; 32]
+    ensures { result ≡ rfc.x25519 secret.now rfc.basepoint }
+{
+    let mut public = [0; 32];
+    secret_to_public(&mut public, secret);
+    public
+}
+
+fn last_32<const LENGTH: usize>(bytes: &[u8; LENGTH]) -> [u8; 32]
+    requires { 32 ≤ LENGTH }
+    ensures { result ≡ drop (LENGTH - 32) bytes.now }
+{
+    let mut last = [0; 32];
+    last.copy_from_slice(&bytes[LENGTH - 32..]);
+    last
+}
+
+fn joined<const FRONT: usize, const BOTH: usize>(front: &[u8; FRONT], back: &[u8; 32]) -> [u8; BOTH]
+    requires { FRONT + 32 ≡ BOTH }
+    ensures { result ≡ front.now ++ back.now }
+{
+    let mut both = [0; BOTH];
+    both[..FRONT].copy_from_slice(front);
+    both[FRONT..].copy_from_slice(back);
+    both
+}

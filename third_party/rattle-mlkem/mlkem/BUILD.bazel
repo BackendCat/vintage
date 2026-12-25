@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# ML-KEM-768 and ML-KEM-1024 (FIPS 203), ported from SymCrypt's portable Rust.
+rattle_library(
+    name = "mlkem",
+    deps = [
+        "//third_party/rattle-mlkem/fips203",
+        "@rattle//library/std",
+        "//third_party/rattle-sha3/fips202",
+        "//third_party/rattle-sha3/sha3",
+    ],
+    visibility = ["//visibility:public"],
+)

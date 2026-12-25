@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# The sponge and the SHA-3 and SHAKE functions, on Keccak-f from //keccak.
+rattle_library(
+    name = "sha3",
+    deps = [
+        "//third_party/rattle-sha3/fips202",
+        "//third_party/rattle-sha3/keccak",
+        "@rattle//library/std",
+    ],
+    visibility = ["//visibility:public"],
+)

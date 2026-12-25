@@ -1,0 +1,394 @@
+-- Lemmas on this crate's specs, for the default tactic and the answers.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from Rattle.core.specs.Lemmas.Lists use at_replicate
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.Path use ap, subst, sym, ◌∙◌
+from native.Nat use
+    add-mod, add-mul, lt_of_mul-lt-mul_right, mod-mul-mod, mul-le-mul_right, mul-mod-mod, mul-mod_left, mul_assoc,
+    mul_left_comm, one-mul, mod-lt, mul-le-mul, mul_comm, pow-add, div-lt_iff_lt-mul, mod-eq_of_lt, div-div-eq-div-mul,
+    div-one, div-eq_of_lt
+from native.Bits use
+    bit_and-div-two-pow, bit_and-le_right, bit_and-mod-two-pow, bit_and-two-pow-sub-one, bit_or_comm, mul-two-pow-bit_or, mul-two-pow-lt-two-pow, two-pow-le-two-pow, two-pow-pos,
+    two-pow-lt-two-pow
+from Rattle.mlkem.specs use acc_bound, acc_grows, acc_le, acc_partial, all_zero, digits_le2, reduced, reduced_below, zero_below
+
+pub reduced-set : (xs : List ℕ) (i v : ℕ) → reduced xs → v < 3329 → reduced (set xs i v)
+reduced-set xs i v all small j w at =
+  elim (at_set xs i j v at) [
+    inl same ↦ grind_qf only (same.0, same.1, small)
+  | inr other ↦ all j w other.1
+  ]
+
+pub reduced-replicate : (n v : ℕ) → v < 3329 → reduced (replicate n v)
+reduced-replicate n v small j w at =
+  let below : j < n = grind (at_bound (replicate n v) j at, lengths) in
+  let there : get_elem? (replicate n v) j ≡ Some v = at_replicate n j v below in
+  grind_qf only (at, there, small)
+
+pub zero_below-set : (xs : List ℕ) (i : ℕ) → zero_below xs i → zero_below (set xs i 0) (i + 1)
+zero_below-set xs i before j w below at =
+  elim (at_set xs i j 0 at) [
+    inl same ↦ grind_qf only (same.1)
+  | inr other ↦ before j w (omega (below, other.0)) other.1
+  ]
+
+pub all_zero-of-zero_below : (xs : List ℕ) (n : ℕ) → zero_below xs n → length xs ≤ n → all_zero xs
+all_zero-of-zero_below xs n before long j w at = before j w (omega (at_bound xs j at, long)) at
+
+-- Blocks of L: if block m starts before block n, it ends by n's start.
+pub block_step : (m n L : ℕ) → m * L < n * L → m * L + L ≤ n * L
+block_step m n L before =
+  let smaller : m < n = lt_of_mul-lt-mul_right L before in
+  let le : (m + 1) * L ≤ n * L = mul-le-mul_right L (omega smaller) in
+  grind (le, add-mul)
+
+pub block_next : (k k0 L : ℕ) → k0 ≤ k → (k + 1 - k0) * L ≡ (k - k0) * L + L
+block_next k k0 L le =
+  let same : k + 1 - k0 ≡ (k - k0) + 1 = omega le in
+  rw (same, add-mul, one-mul) refl
+
+-- Facts about the constant tables, by computation.
+unfoldable pub all_lt : List ℕ → ℕ → Bool
+all_lt [] _ = true
+all_lt (x ∷ xs) n = ltb x n && all_lt xs n
+
+pub all_lt-at : (xs : List ℕ) (n k v : ℕ) → all_lt xs n ≡ true → get_elem? xs k ≡ Some v → v < n
+unfolding all_lt
+all_lt-at [] n k v ok at = absurd (grind_qf only (at))
+all_lt-at (x ∷ xs) n zero v ok at = grind_qf only (ok, at)
+all_lt-at (x ∷ xs) n (suc k) v ok at = all_lt-at xs n k v (grind_qf only (ok)) at
+
+-- Montgomery reduction is exact: with b_mont = b * (-Q^-1) mod R, a * b + inv * Q is a
+-- multiple of R = 2^16, since 3327 * 3329 = 169 * 2^16 - 1.
+pub mont_exact : (a b : ℕ) → (a * b + (a * ((b * 3327) % 65536)) % 65536 * 3329) % 65536 ≡ 0
+mont_exact a b =
+  let y : a * ((b * 3327) % 65536) % 65536 ≡ a * (b * 3327) % 65536 = mul-mod-mod a (b * 3327) 65536 in
+  let w : a * (b * 3327) % 65536 * 3329 % 65536 ≡ a * (b * 3327) * 3329 % 65536 =
+    mod-mul-mod (a * (b * 3327)) 3329 65536 in
+  let split : (a * b + a * (b * 3327) % 65536 * 3329) % 65536
+            ≡ (a * b % 65536 + a * (b * 3327) % 65536 * 3329 % 65536) % 65536 = add-mod _ _ 65536 in
+  let join : (a * b + a * (b * 3327) * 3329) % 65536
+           ≡ (a * b % 65536 + a * (b * 3327) * 3329 % 65536) % 65536 = add-mod _ _ 65536 in
+  let whole : a * b + a * (b * 3327) * 3329 ≡ a * b * 169 * 65536 = grind in
+  let zero : a * b * 169 * 65536 % 65536 ≡ 0 = mul-mod_left (a * b * 169) 65536 in
+  rw (y, split, w, ← join, whole, zero) refl
+
+-- An INTT layer's blocks: (k0 + 1) / 2 of them, from twiddle factor k0 down.
+pub intt_blocks : (k0 k len start : ℕ) → k ≤ k0 → start ≡ (k0 - k) * (2 * len) → start < 256
+  → (k0 + 1) * len ≡ 256 → (k0 + 1) % 2 ≡ 0 → (1 ≤ k) × (start + 2 * len ≤ 256)
+intt_blocks k0 k len start le at below whole even =
+  let n = (k0 + 1) / 2 in
+  let halves : k0 + 1 ≡ 2 * n = omega even in
+  let p : (k0 + 1) * len ≡ (2 * n) * len = ap (λ x. x * len) halves in
+  let all : 256 ≡ n * (2 * len) = sym whole ∙ p ∙ mul_assoc 2 n len ∙ sym (mul_left_comm n 2 len) in
+  let before : (k0 - k) * (2 * len) < n * (2 * len) = omega (at, below, all) in
+  let fewer : k0 - k < n = lt_of_mul-lt-mul_right (2 * len) before in
+  let ends = block_step (k0 - k) n (2 * len) before in
+  (omega (halves, fewer, le), omega (ends, at, all))
+
+pub intt_next : (k0 k L : ℕ) → k ≤ k0 → 1 ≤ k → (k0 - (k - 1)) * L ≡ (k0 - k) * L + L
+intt_next k0 k L le one =
+  let same : k0 - (k - 1) ≡ (k0 - k) + 1 = omega (le, one) in
+  rw (same, add-mul, one-mul) refl
+
+-- SymCrypt's MAX_FIRST_STEP_REDUCTION: the first step of Montgomery reduction of a product of
+-- two coefficients below Q is at most 3494. SymCrypt found the maximum by trying all Q^2 pairs.
+-- Here a product below 3270 * 3329 gives at most 3494 by arithmetic, and the 59 * 59 pairs
+-- with both factors from 3270 to 3328 are tried by computation.
+unfoldable pub first_step : ℕ → ℕ
+first_step p = (p + ((p * 3327) % 65536) * 3329) / 65536
+
+unfoldable pub row_ok : ℕ → ℕ → ℕ → Bool
+row_ok a b zero = true
+row_ok a b (suc n) = leb (first_step (a * b)) 3494 && row_ok a (suc b) n
+
+unfoldable pub grid_ok : ℕ → ℕ → Bool
+grid_ok a zero = true
+grid_ok a (suc n) = row_ok a 3270 59 && grid_ok (suc a) n
+
+pub row_ok-at : (a b n c : ℕ) → row_ok a b n ≡ true → b ≤ c → c < b + n → leb (first_step (a * c)) 3494 ≡ true
+unfolding row_ok
+row_ok-at a b zero c ok low high = absurd (omega (low, high))
+row_ok-at a b (suc n) c ok low high =
+  let split : (b ≡ c) ⊎ (suc b ≤ c) = omega low in
+  elim split [
+    inl same ↦ rw (← same) (grind_qf only (ok))
+  | inr later ↦ row_ok-at a (suc b) n c (grind_qf only (ok)) later (omega high)
+  ]
+
+pub grid_ok-at : (a0 n a : ℕ) → grid_ok a0 n ≡ true → a0 ≤ a → a < a0 + n → row_ok a 3270 59 ≡ true
+unfolding grid_ok
+grid_ok-at a0 zero a ok low high = absurd (omega (low, high))
+grid_ok-at a0 (suc n) a ok low high =
+  let split : (a0 ≡ a) ⊎ (suc a0 ≤ a) = omega low in
+  elim split [
+    inl same ↦ rw (← same) (grind_qf only (ok))
+  | inr later ↦ grid_ok-at (suc a0) n a (grind_qf only (ok)) later (omega high)
+  ]
+
+pub grid_ok-all : grid_ok 3270 59 ≡ true
+unfolding grid_ok row_ok first_step
+grid_ok-all = refl
+
+pub first_step-small : (p : ℕ) → p ≤ 10879232 → first_step p ≤ 3494
+unfolding first_step
+first_step-small p small =
+  let inv : (p * 3327) % 65536 < 65536 = mod-lt (p * 3327) (omega) in
+  omega (small, inv)
+
+pub first_step-bound : (a b : ℕ) → a < 3329 → b < 3329 → first_step (a * b) ≤ 3494
+first_step-bound a b small_a small_b =
+  let cases : (a ≤ 3269) ⊎ ((b ≤ 3269) ⊎ ((3270 ≤ a) × (3270 ≤ b))) = omega in
+  elim cases [
+    inl low_a ↦
+      let b_le : b ≤ 3328 = omega small_b in
+      first_step-small (a * b) (mul-le-mul low_a b_le)
+  | inr rest ↦ elim rest [
+      inl low_b ↦
+        let a_le : a ≤ 3328 = omega small_a in
+        first_step-small (a * b) (rw (mul_comm a b) (mul-le-mul low_b a_le))
+    | inr high ↦
+        let row = grid_ok-at 3270 59 a grid_ok-all high.0 (omega small_a) in
+        let ok = row_ok-at a 3270 59 b row high.1 (omega small_b) in
+        grind_qf only (ok)
+    ]
+  ]
+
+pub acc_partial-init : (xs : List ℕ) → acc_partial xs xs 0
+acc_partial-init xs k a b at_a at_b = (λ _. grind_qf only (at_a, at_b), λ below. absurd (omega below))
+
+pub acc_partial-unchanged : (old cur : List ℕ) (n k b : ℕ) → acc_partial old cur n → length old ≡ length cur
+  → n ≤ k → get_elem? cur k ≡ Some b → get_elem? old k ≡ Some b
+acc_partial-unchanged old cur n k b partial lengths_eq later at_b =
+  let there = has_some old k (omega (at_bound cur k at_b, lengths_eq)) in
+  let same : b ≡ there.0 = (partial k there.0 b there.1 at_b).0 later in
+  rw same there.1
+
+pub acc_partial-step : (old cur : List ℕ) (n x0 x1 y0 y1 : ℕ) → acc_partial old cur n
+  → length old ≡ length cur → get_elem? cur n ≡ Some x0 → get_elem? cur (n + 1) ≡ Some x1
+  → y0 ≤ x0 + acc_bound n → y1 ≤ x1 + acc_bound (n + 1)
+  → acc_partial old (set (set cur n y0) (n + 1) y1) (n + 2)
+acc_partial-step old cur n x0 x1 y0 y1 partial lengths_eq at0 at1 grow0 grow1 k a b at_a at_b =
+  elim (at_set (set cur n y0) (n + 1) k y1 at_b) [
+    inl second ↦
+      let was : get_elem? old (n + 1) ≡ Some x1 =
+        acc_partial-unchanged old cur n (n + 1) x1 partial lengths_eq (omega) at1 in
+      let a_is : a ≡ x1 = grind_qf only (was, at_a, second.0) in
+      (λ later. absurd (omega (later, second.0)), λ _. grind only (second.0, second.1, a_is, grow1))
+  | inr other ↦ elim (at_set cur n k y0 other.1) [
+      inl first ↦
+        let was : get_elem? old n ≡ Some x0 = acc_partial-unchanged old cur n n x0 partial lengths_eq (omega) at0 in
+        let a_is : a ≡ x0 = grind_qf only (was, at_a, first.0) in
+        (λ later. absurd (omega (later, first.0)), λ _. grind only (first.0, first.1, a_is, grow0))
+    | inr rest ↦
+        let before = partial k a b at_a rest.1 in
+        ( λ later. before.0 (omega (later))
+        , λ below.
+            let where_k : (k < n) ⊎ (n + 2 ≤ k) = omega (other.0, rest.0) in
+            elim where_k [
+              inl earlier ↦ before.1 earlier
+            | inr later ↦ absurd (omega (below, later))
+            ]
+        )
+    ]
+  ]
+
+pub acc_partial-done : (old cur : List ℕ) (n : ℕ) → acc_partial old cur n → length old ≤ n → acc_grows old cur
+acc_partial-done old cur n partial short k a b at_a at_b =
+  (partial k a b at_a at_b).1 (omega (at_bound old k at_a, short))
+
+pub acc_bound-even : (i : ℕ) → acc_bound (2 * i) ≡ 22445060
+acc_bound-even i =
+  let even : (2 * i) % 2 ≡ 0 = omega in
+  rw even refl
+
+pub acc_bound-odd : (i : ℕ) → acc_bound (2 * i + 1) ≡ 22151168
+acc_bound-odd i =
+  let odd : (2 * i + 1) % 2 ≡ 1 = omega in
+  rw odd refl
+
+-- A coefficient read from a PolyElement, through a copy `r` of it, is below Q.
+pub coeff_lt : (c : List ℕ) (i v r : ℕ) → reduced c → get_elem? c i ≡ Some v → r ≡ v → r < 3329
+coeff_lt c i v r ok at same = rw same (ok i v at)
+
+pub acc_bound-le : (k : ℕ) → acc_bound k ≤ 22445060
+acc_bound-le k =
+  let cases : (k % 2 ≡ 0) ⊎ (k % 2 ≡ 1) = omega in
+  elim cases [ inl even ↦ rw even (omega) | inr odd ↦ rw odd (omega) ]
+
+pub acc_le-set0 : (xs : List ℕ) (n i : ℕ) → acc_le xs n → acc_le (set xs i 0) n
+acc_le-set0 xs n i ok k v at =
+  elim (at_set xs i k 0 at) [
+    inl same ↦ rw same.1 (omega)
+  | inr other ↦ ok k v other.1
+  ]
+
+pub acc_le-zero : (xs : List ℕ) (n : ℕ) → zero_below xs n → length xs ≤ n → acc_le xs 0
+acc_le-zero xs n zeros long k v at = rw (zeros k v (omega (at_bound xs k at, long)) at) (omega)
+
+-- Compress_d's multiply and shift: c * round(2^33 / Q) < 2^33, so shifting it right by 32 - d
+-- leaves less than 2^(d + 1).
+pub compress_bound : (n x : ℕ) → n < 12 → x < 8589934592 → x / 2 ^ (32 - n) < 2 ^ (n + 1)
+compress_bound n x small below =
+  let sum : (n + 1) + (32 - n) ≡ 33 = omega small in
+  let whole : 2 ^ (n + 1) * 2 ^ (32 - n) ≡ 8589934592 = sym (pow-add 2 (n + 1) (32 - n)) ∙ ap (λ e. 2 ^ e) sum in
+  (div-lt_iff_lt-mul (two-pow-pos (32 - n))).1 (rw whole below)
+
+pub two-pow-mod-32 : (n : ℕ) → n < 32 → 2 ^ n % 2 ^ 32 ≡ 2 ^ n
+two-pow-mod-32 n small = mod-eq_of_lt (two-pow-lt-two-pow n 32 small)
+
+pub mul_next_le : (i n m : ℕ) → i < m → i * n + n ≤ m * n
+mul_next_le i n m below =
+  let le : (i + 1) * n ≤ m * n = mul-le-mul_right n (omega below) in
+  grind (le, add-mul)
+
+pub compress_q : (n c x : ℕ) → n < 12 → c < 3329 → x ≡ c * 2580335 → x / 2 ^ (33 - (n + 1)) < 2 ^ (n + 1)
+compress_q n c x small c_ok x_is =
+  let shift : 33 - (n + 1) ≡ 32 - n = omega in
+  rw shift (compress_bound n x small (omega (x_is, c_ok)))
+
+pub compress_q-small : (n : ℕ) → n < 12 → 2 ^ (n + 1) ≤ 4096
+compress_q-small n small = two-pow-le-two-pow (n + 1) 12 (omega small)
+
+pub two-pow-next : (n : ℕ) → 2 ^ (n + 1) ≡ 2 ^ n * 2
+two-pow-next n = pow-add 2 n 1
+
+pub one-shift : (n : ℕ) → n < 32 → 1 ≤ (1 * 2 ^ n) % 2 ^ 32
+one-shift n small =
+  let m : (1 * 2 ^ n) % 2 ^ 32 ≡ 2 ^ n = rw (one-mul (2 ^ n)) (two-pow-mod-32 n small) in
+  omega (m, two-pow-pos n)
+
+-- Adding m bits above k bits: bit_or c (b << k) < 2^(k + m).
+pub or_shift_bound : (c b k m : ℕ) → c < 2 ^ k → b < 2 ^ m → k + m ≤ 32 → bit_or c ((b * 2 ^ k) % 2 ^ 32) < 2 ^ (k + m)
+or_shift_bound c b k m c_ok b_ok fits =
+  let shifted : b * 2 ^ k < 2 ^ 32 = mul-two-pow-lt-two-pow m k 32 b b_ok (omega fits) in
+  let no_wrap : (b * 2 ^ k) % 2 ^ 32 ≡ b * 2 ^ k = mod-eq_of_lt shifted in
+  let sum : bit_or c (b * 2 ^ k) ≡ b * 2 ^ k + c = bit_or_comm c (b * 2 ^ k) ∙ mul-two-pow-bit_or k b c c_ok in
+  let top : (b + 1) * 2 ^ k ≤ 2 ^ m * 2 ^ k = mul-le-mul_right (2 ^ k) (omega b_ok) in
+  let spread : (b + 1) * 2 ^ k ≡ b * 2 ^ k + 2 ^ k = rw (add-mul, one-mul) refl in
+  let whole : 2 ^ (k + m) ≡ 2 ^ m * 2 ^ k = pow-add 2 k m ∙ mul_comm (2 ^ k) (2 ^ m) in
+  rw (no_wrap, sum, whole) (omega (top, spread, c_ok))
+
+-- The low n bits, as a mask: bit_and a ((1 << n) - 1) < 2^n.
+pub mask_bound : (a n : ℕ) → n < 32 → bit_and a ((1 * 2 ^ n) % 2 ^ 32 - 1) < 2 ^ n
+mask_bound a n small =
+  let m : (1 * 2 ^ n) % 2 ^ 32 ≡ 2 ^ n = rw (one-mul (2 ^ n)) (two-pow-mod-32 n small) in
+  rw (m, bit_and-two-pow-sub-one n a) (mod-lt a (two-pow-pos n))
+
+pub acc_le-mono : (xs : List ℕ) (m n : ℕ) → acc_le xs m → m ≤ n → acc_le xs n
+acc_le-mono xs m n ok le k v at =
+  let more : m * acc_bound k ≤ n * acc_bound k = mul-le-mul_right (acc_bound k) le in
+  omega (ok k v at, more)
+
+pub acc_le-grow : (old new : List ℕ) (m : ℕ) → acc_le old m → acc_grows old new → length old ≡ length new
+  → acc_le new (m + 1)
+acc_le-grow old new m ok grows lengths_eq k b at_b =
+  let there = has_some old k (omega (at_bound new k at_b, lengths_eq)) in
+  let before = ok k there.0 there.1 in
+  let step = grows k there.0 b there.1 at_b in
+  let spread : (m + 1) * acc_bound k ≡ m * acc_bound k + acc_bound k = rw (add-mul, one-mul) refl in
+  omega (before, step, spread)
+
+pub acc_le-of-all_zero : (xs : List ℕ) → all_zero xs → acc_le xs 0
+acc_le-of-all_zero xs zeros k v at = rw (zeros k v at) (omega)
+
+pub reduced_below-zero : (xs : List ℕ) → reduced_below xs 0
+reduced_below-zero xs j v below at = absurd (omega below)
+
+pub reduced_below-keep : (xs : List ℕ) (i v : ℕ) → reduced_below xs i → reduced_below (set xs i v) i
+reduced_below-keep xs i v before j w below at =
+  elim (at_set xs i j v at) [
+    inl same ↦ absurd (omega (below, same.0))
+  | inr other ↦ before j w below other.1
+  ]
+
+pub reduced_below-take : (xs : List ℕ) (i v : ℕ) → reduced_below xs i → v < 3329 → reduced_below (set xs i v) (i + 1)
+reduced_below-take xs i v before small j w below at =
+  elim (at_set xs i j v at) [
+    inl same ↦ grind_qf only (same.1, small)
+  | inr other ↦ before j w (omega (below, other.0)) other.1
+  ]
+
+pub reduced-of-reduced_below : (xs : List ℕ) (n : ℕ) → reduced_below xs n → length xs ≤ n → reduced xs
+reduced-of-reduced_below xs n before long j w at = before j w (omega (at_bound xs j at, long)) at
+
+-- Base-4 digits, for CBD with eta = 2: digit j of x is x / 2^(2j) % 4.
+pub div_four_step : (x j : ℕ) → x / 2 ^ (2 * suc j) ≡ x / 4 / 2 ^ (2 * j)
+div_four_step x j =
+  let exponent : 2 * suc j ≡ 2 * j + 2 = omega in
+  let power : 2 ^ (2 * suc j) ≡ 4 * 2 ^ (2 * j) =
+    ap (λ n. 2 ^ n) exponent ∙ pow-add 2 (2 * j) 2 ∙ mul_comm (2 ^ (2 * j)) 4 in
+  rw power (sym (div-div-eq-div-mul x 4 (2 ^ (2 * j))))
+
+-- With no carries: if every digit of A and of B is at most 1, each digit of A + B is their sum.
+pub digits_sum : (j A B : ℕ) → ((i : ℕ) → A / 2 ^ (2 * i) % 4 ≤ 1) → ((i : ℕ) → B / 2 ^ (2 * i) % 4 ≤ 1)
+  → (A + B) / 2 ^ (2 * j) % 4 ≤ 2
+digits_sum zero A B da db =
+  let a0 : A % 4 ≤ 1 = rw (sym (div-one A)) (da 0) in
+  let b0 : B % 4 ≤ 1 = rw (sym (div-one B)) (db 0) in
+  rw (div-one (A + B)) (omega (a0, b0))
+digits_sum (suc j) A B da db =
+  let a0 : A % 4 ≤ 1 = rw (sym (div-one A)) (da 0) in
+  let b0 : B % 4 ≤ 1 = rw (sym (div-one B)) (db 0) in
+  let quarter : (A + B) / 4 ≡ A / 4 + B / 4 = omega (a0, b0) in
+  let da4 : (i : ℕ) → A / 4 / 2 ^ (2 * i) % 4 ≤ 1 = λ i. rw (sym (div_four_step A i)) (da (suc i)) in
+  let db4 : (i : ℕ) → B / 4 / 2 ^ (2 * i) % 4 ≤ 1 = λ i. rw (sym (div_four_step B i)) (db (suc i)) in
+  rw (div_four_step (A + B) j, quarter) (digits_sum j (A / 4) (B / 4) da4 db4)
+
+unfoldable pub digits_ok : ℕ → ℕ → Bool
+digits_ok y zero = true
+digits_ok y (suc n) = leb (y % 4) 1 && digits_ok (y / 4) n
+
+pub digits_ok-at : (n y i : ℕ) → digits_ok y n ≡ true → i < n → y / 2 ^ (2 * i) % 4 ≤ 1
+unfolding digits_ok
+digits_ok-at zero y i ok below = absurd (omega below)
+digits_ok-at (suc n) y zero ok below =
+  let low : leb (y % 4) 1 ≡ true = grind_qf only (ok) in
+  rw (div-one y) (grind low)
+digits_ok-at (suc n) y (suc i) ok below =
+  rw (div_four_step y i) (digits_ok-at n (y / 4) i (grind_qf only (ok)) (omega below))
+
+pub mask_digits_ok : digits_ok 1431655765 16 ≡ true
+unfolding digits_ok
+mask_digits_ok = refl
+
+-- Every digit of 0x55555555 is at most 1, and so is every digit of y & 0x55555555.
+pub mask_digit : (i : ℕ) → 1431655765 / 2 ^ (2 * i) % 4 ≤ 1
+mask_digit i =
+  let cases : (i < 16) ⊎ (16 ≤ i) = omega in
+  elim cases [
+    inl low ↦ digits_ok-at 16 1431655765 i mask_digits_ok low
+  | inr high ↦
+      let big : 2 ^ 32 ≤ 2 ^ (2 * i) = two-pow-le-two-pow 32 (2 * i) (omega high) in
+      let less : 1431655765 < 2 ^ (2 * i) = omega big in
+      rw (div-eq_of_lt less) (omega)
+  ]
+
+pub masked_digits : (y i : ℕ) → bit_and y 1431655765 / 2 ^ (2 * i) % 4 ≤ 1
+masked_digits y i =
+  let d = 2 ^ (2 * i) in
+  let down : bit_and y 1431655765 / d ≡ bit_and (y / d) (1431655765 / d) = bit_and-div-two-pow (2 * i) y 1431655765 in
+  let low : bit_and (y / d) (1431655765 / d) % 4 ≡ bit_and (y / d % 4) (1431655765 / d % 4) =
+    bit_and-mod-two-pow 2 (y / d) (1431655765 / d) in
+  let le : bit_and (y / d % 4) (1431655765 / d % 4) ≤ 1431655765 / d % 4 = bit_and-le_right _ _ in
+  rw (down, low) (omega (le, mask_digit i))
+
+pub cbd_digits : (x : ℕ) → digits_le2 (bit_and x 1431655765 + bit_and (x / 2 ^ 1) 1431655765)
+cbd_digits x j = digits_sum j (bit_and x 1431655765) (bit_and (x / 2 ^ 1) 1431655765)
+  (masked_digits x) (masked_digits (x / 2 ^ 1))
+
+pub digits_le2-shift : (x : ℕ) → digits_le2 x → digits_le2 (x / 2 ^ 4)
+digits_le2-shift x d j =
+  let sixteen : x / 2 ^ 4 ≡ x / 4 / 4 = omega in
+  let twice : x / 2 ^ (2 * suc (suc j)) ≡ x / 4 / 4 / 2 ^ (2 * j) =
+    div_four_step x (suc j) ∙ div_four_step (x / 4) j in
+  rw (sixteen, ← twice) (d (suc (suc j)))

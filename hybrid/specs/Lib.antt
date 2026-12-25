@@ -1,0 +1,113 @@
+-- MLKEM768-X25519, as <https://filippo.io/hpke-pq> puts it together from the drafts for HPKE, and what HPKE's base mode
+-- (RFC 9180, section 5.1) makes of its secret for age. A reader has to trust this file.
+--
+-- An attacker has to break both ML-KEM-768 and X25519 to learn the secret. That is why there are two, and it is not proved.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.fips202.specs.Fips202 use sha3_256, shake256
+from Rattle.fips203.specs.Fips203 use Decaps_internal, Encaps_KeyCheck, Encaps_internal, KeyGen_internal, ML_KEM_768
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.mlkem.specs use dk_accepted
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from native.List use drop, replicate, take
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+
+-- ---- Keys
+
+-- A secret key is 32 bytes. The secrets of both parts are made from it.
+abbrev pub expanded : (seed : List ℕ) → List ℕ
+expanded seed = shake256 seed 96
+
+-- ML-KEM's two keys: the public one and the secret one.
+abbrev pub lattice_keys : (seed : List ℕ) → List ℕ × List ℕ
+lattice_keys seed = KeyGen_internal ML_KEM_768 (take 32 (expanded seed)) (take 32 (drop 32 (expanded seed)))
+
+abbrev pub curve_secret : (seed : List ℕ) → List ℕ
+curve_secret seed = drop 64 (expanded seed)
+
+abbrev pub public_key : (seed : List ℕ) → List ℕ
+public_key seed = (lattice_keys seed).0 ++ rfc.x25519 (curve_secret seed) rfc.basepoint
+
+-- ---- The shared secret
+
+-- \.//^\
+abbrev pub SIGN : List ℕ
+SIGN = [ 92, 46, 47, 47, 94, 92 ]
+
+abbrev pub combined : (from_lattice from_curve share public : List ℕ) → List ℕ
+combined from_lattice from_curve share public = sha3_256 (from_lattice ++ from_curve ++ share ++ public ++ SIGN)
+
+-- What is sent to the owner of a public key, and the secret for both, from two drawn secrets.
+abbrev pub sent : (public message own : List ℕ) → List ℕ
+sent public message own = (Encaps_internal ML_KEM_768 (take 1184 public) message).1 ++ rfc.x25519 own rfc.basepoint
+
+abbrev pub shared_by_sender : (public message own : List ℕ) → List ℕ
+shared_by_sender public message own =
+    combined (Encaps_internal ML_KEM_768 (take 1184 public) message).0 (rfc.x25519 own (drop 1184 public)) (rfc.x25519 own rfc.basepoint)
+      (drop 1184 public)
+
+abbrev pub shared_by_owner : (seed sent : List ℕ) → List ℕ
+shared_by_owner seed sent =
+    combined (Decaps_internal ML_KEM_768 (lattice_keys seed).1 (take 1088 sent)) (rfc.x25519 (curve_secret seed) (drop 1088 sent))
+      (drop 1088 sent) (rfc.x25519 (curve_secret seed) rfc.basepoint)
+
+-- FIPS 203, section 7.2, checks the public key, and with some points of the curve every secret is the same.
+abbrev pub CanSend : (public own : List ℕ) → Type 0
+CanSend public own =
+    (Encaps_KeyCheck ML_KEM_768 (take 1184 public) ≡ true) × (rfc.x25519 own (drop 1184 public) ≢ replicate 32 0)
+
+-- FIPS 203, section 7.3, checks the secret key. A wrong text for ML-KEM is no error: it gives a secret that nobody else has.
+abbrev pub CanReceive : (seed sent : List ℕ) → Type 0
+CanReceive seed sent =
+    (dk_accepted ML_KEM_768 (lattice_keys seed).1 ≡ true) × (rfc.x25519 (curve_secret seed) (drop 1088 sent) ≢ replicate 32 0)
+
+abbrev pub Sends : (public message own : List ℕ) → Option (List ℕ × List ℕ) → Type 0
+Sends public message own none = CanSend public own → ⊥
+Sends public message own (some it) = CanSend public own × (it.0 ≡ sent public message own) × (it.1 ≡ shared_by_sender public message own)
+
+abbrev pub Receives : (seed sent : List ℕ) → Option (List ℕ) → Type 0
+Receives seed sent none = CanReceive seed sent → ⊥
+Receives seed sent (some shared) = CanReceive seed sent × (shared ≡ shared_by_owner seed sent)
+
+-- ---- HPKE
+
+-- "HPKE-v1", and "HPKE" with the numbers of MLKEM768-X25519, HKDF-SHA256 and ChaCha20Poly1305
+abbrev pub SUITE : List ℕ
+SUITE = [ 72, 80, 75, 69, 45, 118, 49, 72, 80, 75, 69, 100, 122, 0, 1, 0, 3 ]
+
+-- "psk_id_hash", "info_hash", "secret", "key" and "base_nonce"
+abbrev pub PSK_ID_HASH : List ℕ
+PSK_ID_HASH = [ 112, 115, 107, 95, 105, 100, 95, 104, 97, 115, 104 ]
+
+abbrev pub INFO_HASH : List ℕ
+INFO_HASH = [ 105, 110, 102, 111, 95, 104, 97, 115, 104 ]
+
+abbrev pub SECRET : List ℕ
+SECRET = [ 115, 101, 99, 114, 101, 116 ]
+
+abbrev pub KEY : List ℕ
+KEY = [ 107, 101, 121 ]
+
+abbrev pub BASE_NONCE : List ℕ
+BASE_NONCE = [ 98, 97, 115, 101, 95, 110, 111, 110, 99, 101 ]
+
+-- Mode 0, with no other secret: the key schedule's context for these uses.
+abbrev pub context : (info : List ℕ) → List ℕ
+context info = 0 ∷ hmac [] (SUITE ++ PSK_ID_HASH) ++ hmac [] (SUITE ++ INFO_HASH ++ info)
+
+abbrev pub schedule : (shared : List ℕ) → List ℕ
+schedule shared = hmac shared (SUITE ++ SECRET)
+
+-- The key for one text, and the nonce of the first text, which is the only one.
+abbrev pub key : (shared info : List ℕ) → List ℕ
+key shared info = hmac (schedule shared) ([ 0, 32 ] ++ SUITE ++ KEY ++ context info ++ [ 1 ])
+
+abbrev pub nonce : (shared info : List ℕ) → List ℕ
+nonce shared info = take 12 (hmac (schedule shared) ([ 0, 12 ] ++ SUITE ++ BASE_NONCE ++ context info ++ [ 1 ]))
