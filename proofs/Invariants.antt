@@ -1,8 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
-from Rattle.vintage.crate.given use opening-find_end-given, sealing-draw-given, sealing-draw-io-given, sealing-for_keys-given
-from Rattle.vintage.specs use AreDrawn, AreForKeys, AreStanzas
+from Rattle.vintage.crate.given use opening-find_end-given, sealing-draw-given, sealing-draw-io-given, sealing-for_hybrid_keys-given,
+    sealing-for_keys-given
+from Rattle.vintage.specs use AreDrawn, AreForHybridKeys, AreForKeys, AreStanzas
 from Rattle.header.types use Stanza
 from native.List use drop, length
 from std.List use List, ◌++◌
@@ -23,5 +24,14 @@ sealing-for_keys = record {
   loop-i = λ now.
       ((rest : List Stanza) → AreForKeys (drop now.i now.keys.now) (drop now.i now.drawn.now) now.file_key.now rest
         → AreForKeys now.keys.now now.drawn.now now.file_key.now (now.stanzas ++ rest))
+      × AreStanzas now.stanzas × (length now.stanzas ≡ now.i);
+}
+
+abbrev pub sealing-for_hybrid_keys {𝓁} : sealing-for_hybrid_keys-given {𝓁, _}
+sealing-for_hybrid_keys = record {
+  loop-i = λ now.
+      ((rest : List Stanza)
+        → AreForHybridKeys (drop now.i now.keys.now) (drop now.i now.messages.now) (drop now.i now.own.now) now.file_key.now rest
+        → AreForHybridKeys now.keys.now now.messages.now now.own.now now.file_key.now (now.stanzas ++ rest))
       × AreStanzas now.stanzas × (length now.stanzas ≡ now.i);
 }

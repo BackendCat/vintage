@@ -5,18 +5,23 @@ from Rattle.aead.specs.Lemmas.Opening use length-seal
 from Rattle.header.specs use AreBytes, IsHeader, whole
 from Rattle.header.specs.Lemmas.One use one_header
 from Rattle.header.types use Header, Stanza
+from Rattle.hybrid.specs use CanSend, CurveAgrees, LatticeAgrees, sent, shared_by_sender
+use Rattle.hybrid.specs as hybrid
+from Rattle.hybrid.types use Secret as HybridSecret
 from Rattle.payload.specs use cut, sealed
 from Rattle.payload.specs.Lemmas.Whole use written_is_sealed
 from Rattle.recipients.specs use
-    AreAllowed, IsAllowed, IsKeyFor, IsKeyOf, IsSalt, IsWithin, NoneOpens, OpensNone, OpensWithSecret, SALT, SHARE, for_key, for_passphrase, key_from_shared, public_key, stretched
+    AreAllowed, INFO, IsAllowed, IsKeyFor, IsKeyOf, IsSalt, IsWithin, NoneOpens, OpensNone, OpensWithHybrid, OpensWithSecret, SALT, SHARE,
+    for_hybrid, for_key, for_passphrase, key_from_shared, public_key, stretched
 from Rattle.recipients.specs.Lemmas.Keys use one_salt, within_more
-from Rattle.recipients.specs.Lemmas.Wrapping use is_share, key_opens, passphrase_opens
-from Rattle.recipients.types use Identity, X25519, secret-Secret as Secret
+from Rattle.recipients.specs.Lemmas.Wrapping use hybrid_opens, is_sent, is_share, key_opens, passphrase_opens
+from Rattle.recipients.types use Hybrid, Identity, X25519, secret-Secret as Secret
 use Rattle.recipients.types as identity
-from Rattle.vintage.specs use AreFor, AreForKeys, IsCheap, IsEncrypted, IsReadable, IsValid, payload_key
-from Rattle.vintage.types use Keys, Passphrase, sealing-Recipients as Recipients
+from Rattle.vintage.specs use AreFor, AreForHybridKeys, AreForKeys, IsCheap, IsEncrypted, IsReadable, IsValid, payload_key
+use Rattle.vintage.types as root
+from Rattle.vintage.types use Passphrase, sealing-Recipients as Recipients
 use Rattle.rfc7748.specs.Rfc7748 as rfc
-from native.List use drop, get_elem?, length, length-take_of_le, replicate, take
+from native.List use drop, get_elem?, length, length-drop, length-take_of_le, replicate, take
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Option use none, some
@@ -27,19 +32,19 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 -- The key of the file opens it, whoever finds that key in the header.
 opens : (recipients : Recipients) (drawn : List (List ℕ)) (content file : List ℕ) (identities : List Identity) (most : ℕ)
     → length content < 2 ^ 104 → (is : IsEncrypted recipients drawn content file)
-    → AreAllowed (length is.3.stanzas) is.3.stanzas → IsWithin most is.3.stanzas → IsKeyFor identities is.3.stanzas (take 16 is.0)
+    → AreAllowed (length is.2.stanzas) is.2.stanzas → IsWithin most is.2.stanzas → IsKeyFor identities is.2.stanzas (take 16 is.0)
     → IsReadable identities most file content
 opens recipients drawn content file identities most short is allowed within finds =
-    let header = is.3 in
+    let header = is.2 in
     let file_key = take 16 is.0 in
-    let nonce = take 16 is.1 in
+    let nonce = drop 16 is.0 in
     let key = payload_key file_key nonce in
     let pieces = sealed key 0 (cut content) in
-    ((header, file_key, nonce, pieces, is.7, (allowed, finds, is.10), length-take_of_le 16 is.1 (omega only is.6),
-      written_is_sealed key content short, is.11),
+    ((header, file_key, nonce, pieces, is.5, (allowed, finds, is.8), length-drop 16 is.0 ∙ omega only is.4,
+      written_is_sealed key content short, is.9),
      (λ other rest is_other same.
-        let one : header ≡ other = one_header header other (nonce ++ pieces) rest is.7 is_other (sym is.11 ∙ same) in
-        subst (λ (it : Header). (length (whole it) ≤ 2097152) × IsWithin most it.stanzas) one (is.8, within)))
+        let one : header ≡ other = one_header header other (nonce ++ pieces) rest is.5 is_other (sym is.9 ∙ same) in
+        subst (λ (it : Header). (length (whole it) ≤ 2097152) × IsWithin most it.stanzas) one (is.6, within)))
 
 -- ---- A passphrase
 
@@ -54,18 +59,18 @@ pub with_passphrase : (passphrase : List ℕ) (work most : ℕ) (drawn : List (L
     → IsReadable [ identity.Passphrase passphrase ] most file content
 with_passphrase passphrase work most drawn content file short cheap is =
     let file_key = take 16 is.0 in
-    let mine = is.9 in
+    let mine = is.7 in
     let salt = take 16 mine.0 in
     let stanza = for_passphrase passphrase salt work file_key in
-    let sixteen : length file_key ≡ 16 = length-take_of_le 16 is.0 (omega only is.5) in
+    let sixteen : length file_key ≡ 16 = length-take_of_le 16 is.0 (omega only is.4) in
     let full : length salt ≡ 16 = length-take_of_le 16 mine.0 (omega only mine.2) in
     let bytes : AreBytes salt = λ at byte found. mine.3 at byte (front_only 16 mine.0 at byte found) in
     let is_salt : IsSalt stanza salt work = (refl, full, bytes, mine.4, omega only mine.5) in
     let size : length stanza.body ≡ 32 = length-seal (stretched passphrase salt work) (replicate 12 0) file_key ∙ omega only sixteen in
-    let one : is.3.stanzas ≡ [ stanza ] = mine.6 in
+    let one : is.2.stanzas ≡ [ stanza ] = mine.6 in
     opens (Passphrase passphrase work) drawn content file [ identity.Passphrase passphrase ] most short is
       (subst (λ l. AreAllowed (length l) l) (sym one)
-        (((λ share. absurd (cc only share.1)), (λ _. (refl, salt, work, is_salt, size))), tt))
+        (((λ share. absurd (cc only share.1)), (λ _. (refl, salt, work, is_salt, size)), (λ text. absurd (cc only text.1))), tt))
       (subst (IsWithin most) (sym one)
         ((λ other rounds is_other. let same = one_salt stanza salt other work rounds is_salt is_other in omega only (cheap, same.1)), tt))
       (subst (λ l. IsKeyFor [ identity.Passphrase passphrase ] l file_key) (sym one)
@@ -84,7 +89,7 @@ allowed count (key ∷ keys) (own ∷ drawn) file_key (stanza ∷ stanzas) sixte
     let size : length (for_key key own file_key).body ≡ 32 =
       length-seal (key_from_shared (rfc.x25519 own key) share key) (replicate 12 0) file_key ∙ omega only sixteen in
     (subst (IsAllowed (count ≡ 1)) (sym are.1)
-      ((λ _. (share, is_share key own file_key, size)), (λ salt. absurd (cc only salt.1))),
+      ((λ _. (share, is_share key own file_key, size)), (λ salt. absurd (cc only salt.1)), (λ text. absurd (cc only text.1))),
      allowed count keys drawn file_key stanzas sixteen are.2)
 
 free : (most : ℕ) (keys drawn : List (List ℕ)) (file_key : List ℕ) (stanzas : List Stanza)
@@ -114,15 +119,90 @@ found (suc i) (_ ∷ keys) (_ ∷ drawn) file_key (stanza ∷ stanzas) it own si
     inr ((before.0, before.1, tt), found i keys drawn file_key stanzas it own sixteen are.2 mine for_me agree before.2)
 
 pub with_key : (keys : List (List ℕ)) (drawn : List (List ℕ)) (content file : List ℕ) (most : ℕ)
-    → length content < 2 ^ 104 → (is : IsEncrypted (Keys keys) drawn content file)
-    → (i : ℕ) (it : Secret) (own : List ℕ) → get_elem? keys i ≡ some (public_key it.secret) → get_elem? is.2 i ≡ some own
+    → length content < 2 ^ 104 → (is : IsEncrypted (root.X25519 keys) drawn content file)
+    → (i : ℕ) (it : Secret) (own : List ℕ) → get_elem? keys i ≡ some (public_key it.secret) → get_elem? is.1 i ≡ some own
     → (both_agree : rfc.x25519 own (public_key it.secret) ≡ rfc.x25519 it.secret (public_key own))
-    → (none_before : OpensNone (X25519 it) (take i is.3.stanzas))
+    → (none_before : OpensNone (X25519 it) (take i is.2.stanzas))
     → IsReadable [ X25519 it ] most file content
 with_key keys drawn content file most short is i it own mine drawn_for_me both_agree none_before =
     let file_key = take 16 is.0 in
-    let stanzas = is.3.stanzas in
-    let sixteen : length file_key ≡ 16 = length-take_of_le 16 is.0 (omega only is.5) in
-    opens (Keys keys) drawn content file [ X25519 it ] most short is
-      (allowed (length stanzas) keys is.2 file_key stanzas sixteen is.9) (free most keys is.2 file_key stanzas is.9)
-      (inl (found i keys is.2 file_key stanzas it own sixteen is.9 mine drawn_for_me both_agree none_before))
+    let stanzas = is.2.stanzas in
+    let sixteen : length file_key ≡ 16 = length-take_of_le 16 is.0 (omega only is.4) in
+    opens (root.X25519 keys) drawn content file [ X25519 it ] most short is
+      (allowed (length stanzas) keys is.1 file_key stanzas sixteen is.7) (free most keys is.1 file_key stanzas is.7)
+      (inl (found i keys is.1 file_key stanzas it own sixteen is.7 mine drawn_for_me both_agree none_before))
+
+-- ---- A key for MLKEM768-X25519
+
+allowed_hybrid : (count : ℕ) (keys messages own : List (List ℕ)) (file_key : List ℕ) (stanzas : List Stanza)
+    → length file_key ≡ 16 → AreForHybridKeys keys messages own file_key stanzas → AreAllowed count stanzas
+allowed_hybrid count [] messages own file_key [] _ _ = tt
+allowed_hybrid count [] messages own file_key (_ ∷ _) _ are = absurd are
+allowed_hybrid count (_ ∷ _) [] own file_key _ _ are = absurd are
+allowed_hybrid count (_ ∷ _) (_ ∷ _) [] file_key _ _ are = absurd are
+allowed_hybrid count (_ ∷ _) (_ ∷ _) (_ ∷ _) file_key [] _ are = absurd are
+allowed_hybrid count (key ∷ keys) (message ∷ messages) (secret ∷ own) file_key (stanza ∷ stanzas) sixteen are =
+    let shared = shared_by_sender key message secret in
+    let size : length (for_hybrid key message secret file_key).body ≡ 32 =
+      length-seal (hybrid.key shared INFO) (hybrid.nonce shared INFO) file_key ∙ omega only sixteen in
+    (subst (IsAllowed (count ≡ 1)) (sym are.1)
+      ((λ share. absurd (cc only share.1)), (λ salt. absurd (cc only salt.1)),
+        λ _. (sent key message secret, is_sent key message secret file_key, size)),
+     allowed_hybrid count keys messages own file_key stanzas sixteen are.2)
+
+free_hybrid : (most : ℕ) (keys messages own : List (List ℕ)) (file_key : List ℕ) (stanzas : List Stanza)
+    → AreForHybridKeys keys messages own file_key stanzas → IsWithin most stanzas
+free_hybrid most [] messages own file_key [] _ = tt
+free_hybrid most [] messages own file_key (_ ∷ _) are = absurd are
+free_hybrid most (_ ∷ _) [] own file_key _ are = absurd are
+free_hybrid most (_ ∷ _) (_ ∷ _) [] file_key _ are = absurd are
+free_hybrid most (_ ∷ _) (_ ∷ _) (_ ∷ _) file_key [] are = absurd are
+free_hybrid most (key ∷ keys) (message ∷ messages) (secret ∷ own) file_key (stanza ∷ stanzas) are =
+    ((λ salt work is. absurd (cc only (ap (λ (s : Stanza). s.arguments) are.1, is.0))),
+     free_hybrid most keys messages own file_key stanzas are.2)
+
+found_hybrid : (i : ℕ) (keys messages own : List (List ℕ)) (file_key : List ℕ) (stanzas : List Stanza)
+    (it : HybridSecret) (message secret : List ℕ) → length file_key ≡ 16
+    → AreForHybridKeys keys messages own file_key stanzas → get_elem? keys i ≡ some (hybrid.public_key it.seed)
+    → get_elem? messages i ≡ some message → get_elem? own i ≡ some secret
+    → LatticeAgrees it.seed message → CurveAgrees it.seed secret
+    → OpensNone (Hybrid it) (take i stanzas) → IsKeyOf (Hybrid it) stanzas file_key
+found_hybrid i [] messages own file_key _ it _ _ _ _ mine _ _ _ _ _ = absurd (cc only mine)
+found_hybrid i (_ ∷ _) [] own file_key _ it _ _ _ are _ _ _ _ _ _ = absurd are
+found_hybrid i (_ ∷ _) (_ ∷ _) [] file_key _ it _ _ _ are _ _ _ _ _ _ = absurd are
+found_hybrid i (_ ∷ _) (_ ∷ _) (_ ∷ _) file_key [] it _ _ _ are _ _ _ _ _ _ = absurd are
+found_hybrid zero (key ∷ keys) (first ∷ messages) (other ∷ own) file_key (stanza ∷ stanzas) it message secret sixteen are mine
+      for_me for_me_too lattice curve _ =
+    let public = hybrid.public_key it.seed in
+    let same_key : key ≡ public = cc only mine in
+    let same_message : first ≡ message = cc only for_me in
+    let same_secret : other ≡ secret = cc only for_me_too in
+    let is : stanza ≡ for_hybrid public message secret file_key =
+      are.1 ∙ (λ i. for_hybrid (same_key i) (same_message i) (same_secret i) file_key) in
+    let can_send = subst (CanSend public) same_secret (subst (λ k. CanSend k other) same_key are.0) in
+    inl (subst (λ s. OpensWithHybrid it.seed s file_key) (sym is)
+      (hybrid_opens it.seed message secret file_key sixteen lattice curve can_send))
+found_hybrid (suc i) (_ ∷ keys) (_ ∷ messages) (_ ∷ own) file_key (stanza ∷ stanzas) it message secret sixteen are mine
+      for_me for_me_too lattice curve before =
+    inr ((before.0, before.1, tt),
+      found_hybrid i keys messages own file_key stanzas it message secret sixteen are.2 mine for_me for_me_too lattice curve before.2)
+
+pub with_hybrid_key : (keys : List (List ℕ)) (drawn : List (List ℕ)) (content file : List ℕ) (most : ℕ)
+    → length content < 2 ^ 104 → (is : IsEncrypted (root.Hybrid keys) drawn content file)
+    → (i : ℕ) (it : HybridSecret) (message own : List ℕ) → get_elem? keys i ≡ some (hybrid.public_key it.seed)
+    → get_elem? (take (length keys) is.1) i ≡ some message → get_elem? (drop (length keys) is.1) i ≡ some own
+    → (lattice_agrees : LatticeAgrees it.seed message)
+    → (curve_agrees : CurveAgrees it.seed own)
+    → (none_before : OpensNone (Hybrid it) (take i is.2.stanzas))
+    → IsReadable [ Hybrid it ] most file content
+with_hybrid_key keys drawn content file most short is i it message own mine for_me for_me_too lattice_agrees curve_agrees none_before =
+    let file_key = take 16 is.0 in
+    let stanzas = is.2.stanzas in
+    let messages = take (length keys) is.1 in
+    let owns = drop (length keys) is.1 in
+    let sixteen : length file_key ≡ 16 = length-take_of_le 16 is.0 (omega only is.4) in
+    opens (root.Hybrid keys) drawn content file [ Hybrid it ] most short is
+      (allowed_hybrid (length stanzas) keys messages owns file_key stanzas sixteen is.7)
+      (free_hybrid most keys messages owns file_key stanzas is.7)
+      (inl (found_hybrid i keys messages owns file_key stanzas it message own sixteen is.7 mine for_me for_me_too
+        lattice_agrees curve_agrees none_before))

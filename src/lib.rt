@@ -10,7 +10,7 @@ mod opening;
 mod sealing;
 
 pub use opening::{Opener, Refused, Unfinished, decrypt};
-pub use recipients::{HIGHEST_WORK, Identity, Secret};
+pub use recipients::{HIGHEST_WORK, HybridSecret, Identity, Secret};
 pub use sealing::{CannotEncrypt, Recipients, Sealer, encrypt};
 
 /// The header, up to the content's nonce, is no longer than this. It is the limit of age.

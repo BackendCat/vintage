@@ -5,11 +5,13 @@ from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.header.specs use AreArguments, AreBytes, IsHeader, IsStanza, Reads, head, to_base64, whole
 from Rattle.header.types use Header, Stanza
+from Rattle.hybrid.specs use sent
+from Rattle.hybrid.specs.Lemmas.Lengths use length-sent, length-x25519
 from Rattle.payload.specs use IsSealed
 from Rattle.randomness.specs.Lemmas.Calls use drawn-after
 from Rattle.recipients.specs.Lemmas.Keys use no_key_for, one_key, within_more
-from Rattle.recipients.specs use AreAllowed, Finds, IsKeyFor, IsWithin, NoneOpens, SALT, WrapsForKey, decimal, for_passphrase, public_key
-from Rattle.recipients.specs.Lemmas.Wrapping use length-x25519, salt_arguments, share_arguments
+from Rattle.recipients.specs use AreAllowed, Finds, IsKeyFor, IsWithin, NoneOpens, SALT, WrapsForHybrid, WrapsForKey, decimal, for_passphrase, public_key
+from Rattle.recipients.specs.Lemmas.Wrapping use salt_arguments, sent_arguments, share_arguments
 use Rattle.rfc7748.specs.Rfc7748 as rfc
 from Rattle.recipients.types use Key, NotOurs, Unwrapped, Weak
 from Rattle.vintage.crate.needs use
@@ -21,11 +23,12 @@ from Rattle.vintage.crate.needs use
     opening-key_of-is_same-requires-goal, opening-key_of-returns-goal, opening-more_header-returns-then-is_long-goal,
     sealing-begin-returns-clause-begun-goal, sealing-begin-returns-then-len-gt2097152-clause-refused-goal,
     sealing-wrap_all-returns-clause-wrapped-goal,
-    sealing-draw-io-loop-drawn-preserved-goal, sealing-for_keys-loop-i-preserved-goal, sealing-for_keys-returns-clause-wrapped-goal
-from Rattle.vintage.specs use AreDrawn, AreFor, AreForKeys, AreStanzas, Begins, GoesOn, HasKey, IsBegun, IsLeft, IsLeftIn, IsReadable, IsWhy, Opens, code, payload_key, recipients_of
+    sealing-draw-io-loop-drawn-preserved-goal, sealing-for_hybrid_keys-loop-i-preserved-goal,
+    sealing-for_hybrid_keys-returns-clause-wrapped-goal, sealing-for_keys-loop-i-preserved-goal, sealing-for_keys-returns-clause-wrapped-goal
+from Rattle.vintage.specs use AreDrawn, AreFor, AreForHybridKeys, AreForKeys, AreStanzas, Begins, GoesOn, HasKey, IsBegun, IsLeft, IsLeftIn, IsReadable, IsWhy, Opens, code, payload_key, secrets_for
 from Rattle.vintage.specs.Lemmas.Writing use all_dropped, and_one_more, header_text, next_of
 from Rattle.vintage.specs.Lemmas.Reading use begun, ended, is_broken, is_cut, long_header, never_ends, no_key, no_nonce, through, too_long
-from Rattle.vintage.types use Content, Front, opening-Opener as Opener, opening-Refused as Refused, opening-State as State, sealing-Recipients as Recipients, sealing-Sealer as Sealer, Keys, Passphrase, TooMany
+from Rattle.vintage.types use Content, Front, opening-Opener as Opener, opening-Refused as Refused, opening-State as State, sealing-Recipients as Recipients, sealing-Sealer as Sealer, Hybrid, Passphrase, TooMany, X25519
 from RattleGenerated.Prelude use Err, Ok, Result, min
 from RattleLanguage.Target use address_space
 from native.List use drop, length, length-append, take
@@ -353,45 +356,96 @@ sealing-for_keys-loop-i-preserved known =
      subst AreStanzas (sym pushed) (and_one_more known.loop-i.stanzas stanza before.1 is_stanza),
      ap length pushed ∙ length-append known.loop-i.stanzas [ stanza ] ∙ omega only (before.2, next))
 
+pub sealing-for_hybrid_keys-returns-clause-wrapped {𝓁} : sealing-for_hybrid_keys-returns-clause-wrapped-goal {𝓁}
+sealing-for_hybrid_keys-returns-clause-wrapped known stanzas is =
+    let keys = known.args.keys.now in
+    let messages = known.args.messages.now in
+    let own = known.args.own.now in
+    let file_key = known.args.file_key.now in
+    let at = known.loop-i.i in
+    let some : length keys ≢ 0 = grind only (known.if-is_empty.is, known.is_empty.ensures.value) in
+    let past : length keys ≤ at = omega only (known.loop-i-test.is, known.len-2.ensures.value) in
+    let all = known.loop-i.invariant.0 []
+      (subst (λ l. AreForHybridKeys l (drop at messages) (drop at own) file_key []) (sym (all_dropped at keys past)) tt) in
+    let same : known.loop-i.stanzas ≡ stanzas = cc only is in
+    (subst (AreForHybridKeys keys messages own file_key) (append-nil known.loop-i.stanzas ∙ same) all,
+     (λ none. some (omega only (past, known.loop-i.invariant.2, ap length (same ∙ none)))),
+     subst AreStanzas same known.loop-i.invariant.1)
+
+pub sealing-for_hybrid_keys-loop-i-preserved {𝓁} : sealing-for_hybrid_keys-loop-i-preserved-goal {𝓁}
+sealing-for_hybrid_keys-loop-i-preserved known =
+    let keys = known.args.keys.now in
+    let messages = known.args.messages.now in
+    let own = known.args.own.now in
+    let file_key = known.args.file_key.now in
+    let at = known.loop-i.i in
+    let key = known.element-keys.value in
+    let message = known.element-messages.value in
+    let secret = known.element-own.value in
+    let stanza = known.in-Some.field-0 in
+    let before = known.loop-i.invariant in
+    let wraps = subst (WrapsForHybrid key message secret file_key) known.in-Some.is known.wrap_for_hybrid_key-stanza.ensures.value in
+    let next : (at + 1) % address_space known.target ≡ suc at =
+      ap (λ s. (at + 1) % s) known.wide_words.address_space
+      ∙ omega only (known.loop-i-test.is, subst (λ s. known.len-2.result < s) known.wide_words.address_space known.len-2.range)
+      in
+    let pushed : known.borrow-push.new ≡ known.loop-i.stanzas ++ [ stanza ] = known.push.ensures.value in
+    let is_stanza : AreStanzas [ stanza ] =
+      ((subst IsStanza (sym wraps.1)
+         ((λ none. cc only none), sent_arguments (sent key message secret) (length-sent key message secret),
+          subst (λ s. AreBytes s.body) wraps.1 known.ranges-stanza.stanza-body-facts.1)), tt) in
+    ((λ rest are.
+       let left = λ (n : ℕ). AreForHybridKeys (drop n keys) (drop n messages) (drop n own) file_key in
+       let from_here : left at (stanza ∷ rest) =
+         subst (λ l. AreForHybridKeys l (drop at messages) (drop at own) file_key (stanza ∷ rest))
+           (sym (next_of keys at key known.element-keys.is))
+           (subst (λ l. AreForHybridKeys (key ∷ drop (suc at) keys) l (drop at own) file_key (stanza ∷ rest))
+             (sym (next_of messages at message known.element-messages.is))
+             (subst (λ l. AreForHybridKeys (key ∷ drop (suc at) keys) (message ∷ drop (suc at) messages) l file_key (stanza ∷ rest))
+               (sym (next_of own at secret known.element-own.is))
+               (wraps.0, wraps.1, subst (λ n. left n rest) next are))) in
+       subst (AreForHybridKeys keys messages own file_key)
+         (sym (append_assoc known.loop-i.stanzas [ stanza ] rest) ∙ ap (λ l. l ++ rest) (sym pushed)) (before.0 (stanza ∷ rest) from_here)),
+     subst AreStanzas (sym pushed) (and_one_more known.loop-i.stanzas stanza before.1 is_stanza),
+     ap length pushed ∙ length-append known.loop-i.stanzas [ stanza ] ∙ omega only (before.2, next))
+
 pub sealing-begin-returns-clause-begun {𝓁} : sealing-begin-returns-clause-begun-goal {𝓁}
 sealing-begin-returns-clause-begun known made is content =
     let recipients = known.args.recipients.now in
     let drawn = known.args.drawn.now in
     let first = known.element-drawn.value in
-    let second = known.element-drawn-2.value in
     let others = known.index.result.now in
     let stanzas = known.in_ok-stanzas.field-0 in
     let file_key = take 16 first in
-    let nonce = take 16 second in
+    let nonce = drop 16 first in
     let wraps = known.wrap_all-stanzas.ensures.wrapped stanzas known.in_ok-stanzas.is in
     let front : known.head-start.result ≡ head stanzas =
       known.head-start.ensures.value ∙ ap head (grind only (known.deref.ensures.value)) in
     let made_of : known.deref-2.result.now ≡ head stanzas = grind only (known.deref-2.ensures.value) ∙ front in
     let mac = known.code-code.result in
     let is_code : mac ≡ code file_key (head stanzas) =
-      known.code-code.ensures.value ∙ (λ i. code (known.half.ensures.value i) (made_of i)) in
+      known.code-code.ensures.value ∙ (λ i. code (known.front.ensures.value i) (made_of i)) in
     let header : Header = record { stanzas = stanzas; code = mac } in
     let closed : known.borrow-push-2.new ≡ whole header =
       header_text stanzas mac _ _ _ _ _ front known.push.ensures.value (known.as_bytes.ensures.same ∙ known.to_base64.ensures.value)
         (equal_appends known.extend_from_slice.ensures.value) known.push-2.ensures.value in
     let start : known.borrow-extend_from_slice-2.new ≡ whole header ++ nonce =
-      equal_appends known.extend_from_slice-2.ensures.value ∙ (λ i. closed i ++ known.half-2.ensures.value i) in
+      equal_appends known.extend_from_slice-2.ensures.value ∙ (λ i. closed i ++ known.back.ensures.value i) in
     let key : known.new.result.key ≡ payload_key file_key nonce =
       known.new.ensures.value.0 ∙ known.payload_key.ensures.value
-      ∙ (λ i. payload_key (known.half.ensures.value i) (known.half-2.ensures.value i)) in
+      ∙ (λ i. payload_key (known.front.ensures.value i) (known.back.ensures.value i)) in
     let content_sealed : (content : List ℕ) → payload.to_seal known.new.result content ≡ payload.sealed (payload_key file_key nonce) 0 (payload.cut content) =
       λ content i. payload.sealed (key i) (known.new.ensures.value.1 i) (payload.cut (known.new.ensures.value.2 i ++ content)) in
     let file : (content : List ℕ) → known.borrow-extend_from_slice-2.new ++ payload.to_seal known.new.result content
           ≡ whole header ++ (nonce ++ payload.sealed (payload_key file_key nonce) 0 (payload.cut content)) =
       λ content. (λ i. start i ++ content_sealed content i) ∙ append_assoc (whole header) nonce _ in
-    let all : drawn ≡ first ∷ second ∷ others =
-      next_of drawn 0 first known.element-drawn.is ∙ ap (λ l. first ∷ l) (next_of drawn 1 second known.element-drawn-2.is
-        ∙ ap (λ l. second ∷ l) (sym (grind only (known.index.ensures.value)))) in
-    let ours = subst (λ k. AreFor recipients others k stanzas) known.half.ensures.value wraps.0 in
+    let all : drawn ≡ first ∷ others =
+      next_of drawn 0 first known.element-drawn.is ∙ ap (λ l. first ∷ l) (sym (grind only (known.index.ensures.value))) in
+    let ours = subst (λ k. AreFor recipients others k stanzas) known.front.ensures.value wraps.0 in
     let short : length (whole header) ≤ 2097152 = omega only (known.if-len-gt2097152.is, known.len.ensures.value, ap length closed) in
     subst (λ (m : Sealer × List ℕ). IsBegun recipients drawn m.0.pieces m.1) {x = (record { pieces = known.new.result }, known.borrow-extend_from_slice-2.new)}
       (cc only is)
-      (λ content. (first, second, others, header, all, known.ranges-drawn.value-length, known.ranges-drawn-2.value-length,
+      (λ content. (first, others, header, all, known.ranges-drawn.value-length,
         (wraps.1, wraps.2, known.code-code.range-length, known.code-code.range-items), short, ours, is_code, file content)) content
 
 pub sealing-begin-returns-then-len-gt2097152-clause-refused {𝓁} : sealing-begin-returns-then-len-gt2097152-clause-refused-goal {𝓁}
@@ -408,7 +462,7 @@ sealing-begin-returns-then-len-gt2097152-clause-refused known why is =
     let long : 2097152 < length (whole header) =
       omega only (known.if-len-gt2097152.is, known.len.ensures.value, ap length closed) in
     let wraps = known.wrap_all-stanzas.ensures.wrapped stanzas known.in_ok-stanzas.is in
-    subst (IsWhy recipients) {x = TooMany} (cc only is) (known.index.result.now, known.half.result, header, wraps.0, long)
+    subst (IsWhy recipients) {x = TooMany} (cc only is) (known.index.result.now, known.front.result, header, wraps.0, long)
 
 pub sealing-wrap_all-returns-clause-wrapped {𝓁} : sealing-wrap_all-returns-clause-wrapped-goal {𝓁}
 sealing-wrap_all-returns-clause-wrapped known stanzas is =
@@ -417,26 +471,37 @@ sealing-wrap_all-returns-clause-wrapped known stanzas is =
     let Good = λ (recipients : Recipients). AreFor recipients drawn file_key stanzas × (stanzas ≢ []) × AreStanzas stanzas in
     elim known.match-recipients.branch [
       | inl way ↦
-        let same : way.deref.result.now ≡ way.in-Keys.field-0 = grind only (way.deref.ensures.value) in
-        subst Good (sym way.in-Keys.is)
-          (subst (λ keys. Good (Keys keys)) same (way.for_keys.ensures.wrapped stanzas (sym way.value-is ∙ is)))
-      | inr way ↦
+        let same : way.deref.result.now ≡ way.in-Hybrid.field-0 = grind only (way.deref.ensures.value) in
+        let count : way.len.result ≡ length way.in-Hybrid.field-0 = way.len.ensures.value in
+        let front = way.split_at-messages.ensures.front ∙ ap (λ n. take n drawn) count in
+        let rest = way.split_at-messages.ensures.rest ∙ ap (λ n. drop n drawn) count in
+        let all = way.for_hybrid_keys.ensures.wrapped stanzas (sym way.value-is ∙ is) in
+        subst Good (sym way.in-Hybrid.is)
+          (subst (λ keys. AreForHybridKeys keys (take (length way.in-Hybrid.field-0) drawn) (drop (length way.in-Hybrid.field-0) drawn) file_key stanzas) same
+            (subst (λ l. AreForHybridKeys way.deref.result.now l (drop (length way.in-Hybrid.field-0) drawn) file_key stanzas) front
+              (subst (λ l. AreForHybridKeys way.deref.result.now way.split_at-messages.result.0.now l file_key stanzas) rest all.0)),
+           all.1, all.2)
+      | inr (inl way) ↦
+        let same : way.deref-in-X25519.result.now ≡ way.in-X25519.field-0 = grind only (way.deref-in-X25519.ensures.value) in
+        subst Good (sym way.in-X25519.is)
+          (subst (λ keys. Good (X25519 keys)) same (way.for_keys.ensures.wrapped stanzas (sym way.value-is ∙ is)))
+      | inr (inr way) ↦
         let salt = way.element-drawn.value in
         let passphrase = way.in-Passphrase.passphrase in
         let work = way.in-Passphrase.work in
-        let half = way.half.result in
+        let half = way.front.result in
         let full : length salt ≡ 32 = way.ranges-drawn.value-length in
-        let one : length drawn ≡ 1 = known.requires ∙ ap recipients_of way.in-Passphrase.is in
+        let one : length drawn ≡ 1 = known.requires ∙ ap secrets_for way.in-Passphrase.is in
         let only : drawn ≡ [ salt ] =
           next_of drawn 0 salt way.element-drawn.is ∙ ap (λ l. salt ∷ l) (all_dropped 1 drawn (omega only one)) in
         let made : way.wrap_with_passphrase.result ≡ for_passphrase passphrase (take 16 salt) work file_key =
           way.wrap_with_passphrase.ensures.value
-          ∙ (λ i. for_passphrase (way.deref-in-Passphrase.ensures.value i) (way.half.ensures.value i) work file_key) in
+          ∙ (λ i. for_passphrase (way.deref-in-Passphrase.ensures.value i) (way.front.ensures.value i) work file_key) in
         let all : stanzas ≡ [ way.wrap_with_passphrase.result ] =
           sym (cc only (is, way.value-is)) ∙ way.push.ensures.value
           ∙ ap (λ l. l ++ [ way.wrap_with_passphrase.result ]) way.with_capacity-stanzas.ensures.value in
-        let salted = subst (λ l. AreArguments [ SALT, to_base64 l, decimal work ]) way.half.ensures.value
-          (salt_arguments half work way.half.range-length (omega only way.if-work-gt24.is)) in
+        let salted = subst (λ l. AreArguments [ SALT, to_base64 l, decimal work ]) way.front.ensures.value
+          (salt_arguments half work way.front.range-length (omega only way.if-work-gt24.is)) in
         let is_stanza : IsStanza way.wrap_with_passphrase.result =
           subst IsStanza (sym made) ((λ none. cc only none), salted,
             subst (λ s. AreBytes s.body) made way.wrap_with_passphrase.range-body-facts.1) in

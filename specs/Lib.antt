@@ -1,21 +1,22 @@
 -- What a file in the format of age is, as C2SP `age.md` states it. A reader has to trust this file and those that it takes
--- its words from: `specs` in `header`, `payload`, `recipients` and `sealing`.
+-- its words from: `specs` in `header`, `hybrid`, `payload`, `recipients` and `sealing`.
 --
 -- All of it is said by writing: a file is what comes out if its parts are written.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 pub from Rattle.header.specs use AreStanzas
 from Rattle.header.specs use AreBytes, IsHeader, head, whole
 from Rattle.header.types use Header, Stanza
+from Rattle.hybrid.specs use CanSend
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.payload.specs use IsSealed, cut, sealed
 pub from Rattle.payload.specs use to_seal
 from Rattle.payload.types use Opening, Sealing
 pub from Rattle.randomness.specs use AreDrawn, Refused as DrawsNothing
-from Rattle.recipients.specs use AreAllowed, IsKeyFor, IsWithin, for_key, for_passphrase, hkdf, public_key
+from Rattle.recipients.specs use AreAllowed, IsKeyFor, IsWithin, for_hybrid, for_key, for_passphrase, hkdf, public_key
 from Rattle.recipients.types use Identity
 from Rattle.vintage.types use
-    Content, Front, Keys, NoRandomness, NobodyToOpenIt, Passphrase, TooMany, WeakKey, Work, opening-Opener as Opener, opening-Refused as Refused, opening-State as State,
+    Content, Front, Hybrid, NoRandomness, NobodyToOpenIt, Passphrase, TooMany, WeakKey, Work, X25519, opening-Opener as Opener, opening-Refused as Refused, opening-State as State,
     opening-Unfinished as Unfinished, sealing-CannotEncrypt as CannotEncrypt, sealing-Recipients as Recipients
 pub use Rattle.payload.specs as payload
 use Rattle.rfc7748.specs.Rfc7748 as rfc
@@ -109,9 +110,11 @@ HasKey identities most_work header (Err _) =
 
 -- ---- Writing
 
-abbrev pub recipients_of : Recipients → ℕ
-recipients_of (Keys keys) = length keys
-recipients_of (Passphrase _ _) = 1
+-- How many secrets are drawn for them.
+abbrev pub secrets_for : Recipients → ℕ
+secrets_for (Hybrid keys) = 2 * length keys
+secrets_for (X25519 keys) = length keys
+secrets_for (Passphrase _ _) = 1
 
 -- One stanza for each key, with a secret of its own.
 abbrev pub AreForKeys : (keys drawn : List (List ℕ)) (file_key : List ℕ) → List Stanza → Type 0
@@ -120,20 +123,29 @@ AreForKeys (key ∷ keys) (secret ∷ drawn) file_key (stanza ∷ stanzas) =
     (rfc.x25519 secret key ≢ replicate 32 0) × (stanza ≡ for_key key secret file_key) × AreForKeys keys drawn file_key stanzas
 AreForKeys _ _ _ _ = ⊥
 
+-- And with two secrets for each of these.
+abbrev pub AreForHybridKeys : (keys messages own : List (List ℕ)) (file_key : List ℕ) → List Stanza → Type 0
+AreForHybridKeys [] messages own file_key [] = Unit {0}
+AreForHybridKeys (key ∷ keys) (message ∷ messages) (secret ∷ own) file_key (stanza ∷ stanzas) =
+    CanSend key secret × (stanza ≡ for_hybrid key message secret file_key) × AreForHybridKeys keys messages own file_key stanzas
+AreForHybridKeys _ _ _ _ _ = ⊥
+
 abbrev pub AreFor : Recipients → (drawn : List (List ℕ)) (file_key : List ℕ) → List Stanza → Type 0
-AreFor (Keys keys) drawn file_key stanzas = AreForKeys keys drawn file_key stanzas
+AreFor (Hybrid keys) drawn file_key stanzas =
+    AreForHybridKeys keys (take (length keys) drawn) (drop (length keys) drawn) file_key stanzas
+AreFor (X25519 keys) drawn file_key stanzas = AreForKeys keys drawn file_key stanzas
 AreFor (Passphrase passphrase work) drawn file_key stanzas =
     (salt : List ℕ) × (drawn ≡ [ salt ]) × (length salt ≡ 32) × AreBytes salt × (0 < work) × (work ≤ 24)
     × (stanzas ≡ [ for_passphrase passphrase (take 16 salt) work file_key ])
 
--- The first two secrets give the key of the file and the nonce of its content, and the others are for one recipient each.
+-- The first secret gives the key of the file and the nonce of its content, and the others are for the recipients.
 abbrev pub IsEncrypted : Recipients → (drawn : List (List ℕ)) (content file : List ℕ) → Type 0
 IsEncrypted recipients drawn content file =
-    (first : List ℕ) × (second : List ℕ) × (others : List (List ℕ)) × (header : Header)
-    × (drawn ≡ first ∷ second ∷ others) × (length first ≡ 32) × (length second ≡ 32)
+    (first : List ℕ) × (others : List (List ℕ)) × (header : Header)
+    × (drawn ≡ first ∷ others) × (length first ≡ 32)
     × IsHeader header × (length (whole header) ≤ 2097152) × AreFor recipients others (take 16 first) header.stanzas
     × (header.code ≡ code (take 16 first) (head header.stanzas))
-    × (file ≡ whole header ++ (take 16 second ++ sealed (payload_key (take 16 first) (take 16 second)) 0 (cut content)))
+    × (file ≡ whole header ++ (drop 16 first ++ sealed (payload_key (take 16 first) (drop 16 first)) 0 (cut content)))
 
 -- What came out first, with all that is still to be sealed behind it, is the file.
 abbrev pub IsBegun : Recipients → (drawn : List (List ℕ)) → Sealing → (start : List ℕ) → Type 0
@@ -145,12 +157,19 @@ IsWeakOrNone keys (WeakKey i) =
     (key : List ℕ) × (secret : List ℕ) × (get_elem? keys i ≡ some key) × (rfc.x25519 secret key ≡ replicate 32 0)
 IsWeakOrNone keys _ = ⊥
 
+abbrev pub IsNoKeyOrNone : (keys : List (List ℕ)) → CannotEncrypt → Type 0
+IsNoKeyOrNone keys NobodyToOpenIt = keys ≡ []
+IsNoKeyOrNone keys (WeakKey i) =
+    (key : List ℕ) × (secret : List ℕ) × (get_elem? keys i ≡ some key) × (CanSend key secret → ⊥)
+IsNoKeyOrNone keys _ = ⊥
+
 -- There is no other reason to encrypt nothing.
 abbrev pub IsWhy : Recipients → CannotEncrypt → Type 0
 IsWhy recipients NoRandomness = DrawsNothing
 IsWhy recipients TooMany =
     (drawn : List (List ℕ)) × (file_key : List ℕ) × (header : Header)
     × AreFor recipients drawn file_key header.stanzas × (2097152 < length (whole header))
-IsWhy (Keys keys) why = IsWeakOrNone keys why
+IsWhy (Hybrid keys) why = IsNoKeyOrNone keys why
+IsWhy (X25519 keys) why = IsWeakOrNone keys why
 IsWhy (Passphrase _ work) Work = (0 < work) × (work ≤ 24) → ⊥
 IsWhy (Passphrase _ _) _ = ⊥

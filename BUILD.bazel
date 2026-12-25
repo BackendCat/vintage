@@ -6,6 +6,7 @@ rattle_library(
     name = "vintage",
     deps = [
         "//header",
+        "//hybrid",
         "//payload",
         "//recipients",
         "//sealing/aead",

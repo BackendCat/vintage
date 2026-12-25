@@ -86,6 +86,11 @@ share_arguments share full =
     ((λ same. cc only same), omega,
       (base64_some share (λ same. omega (full, ap length same)), base64_printable share, tt))
 
+pub sent_arguments : (sent : List ℕ) → length sent ≡ 1120 → AreArguments [ HYBRID, to_base64 sent ]
+sent_arguments sent full =
+    ((λ same. cc only same), omega,
+      (base64_some sent (λ same. omega (full, ap length same)), base64_printable sent, tt))
+
 decimal_arguments : (n : ℕ) → n < 64 → AreArguments [ decimal n ]
 decimal_arguments n small = grind
 

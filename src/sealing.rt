@@ -5,13 +5,15 @@ use header::{Stanza, head};
 use matrix_encoding::to_base64;
 use payload::Sealing;
 use randomness::{NoRandomness, random_key};
-use recipients::{HIGHEST_WORK, wrap_for_key, wrap_with_passphrase};
+use recipients::{HIGHEST_WORK, wrap_for_hybrid_key, wrap_for_key, wrap_with_passphrase};
 
 /// For whom a file is.
 #[derive(Drop)]
 pub enum Recipients {
-    /// Whoever has the secret key of one of these public ones.
-    Keys(Vec<[u8; 32]>),
+    /// Whoever has the secret key of one of these public ones for MLKEM768-X25519.
+    Hybrid(Vec<[u8; 1216]>),
+    /// The same for X25519. A quantum computer could find the secret key, also years after the file was copied.
+    X25519(Vec<[u8; 32]>),
     /// Whoever knows the passphrase. Each try to guess it takes 2 to the power of `work` rounds of scrypt.
     Passphrase { passphrase: Vec<u8>, work: u8 },
 }
@@ -23,7 +25,7 @@ pub enum CannotEncrypt {
     NoRandomness,
     /// Nobody could open the file.
     NobodyToOpenIt,
-    /// The public key at this place of the list is one with which every secret is the same.
+    /// What stands at this place of the list is no public key, or one with which every secret is the same.
     WeakKey(usize),
     /// The header would be longer than `LONGEST_HEADER`, and nobody would read it.
     TooMany,
@@ -50,10 +52,11 @@ impl Sealer {
         ensures refused { (why : _) → result ≡ Err why → specs.IsWhy recipients.now why }
     {
         let count = match recipients {
-            Recipients::Keys(keys) => keys.len(),
+            Recipients::Hybrid(keys) => 2 * keys.len(),
+            Recipients::X25519(keys) => keys.len(),
             Recipients::Passphrase { .. } => 1,
         };
-        match draw(count + 2) {
+        match draw(count + 1) {
             Ok(drawn) => begin(recipients, &drawn),
             Err(NoRandomness) => Err(CannotEncrypt::NoRandomness),
         }
@@ -109,14 +112,14 @@ fn draw(count: usize) -> Result<Vec<[u8; 32]>, NoRandomness>
     Ok(drawn)
 }
 
-/// The file's key and the nonce are half of the first two secrets. Each of the others is for one recipient.
+/// The first secret is the file's key and the content's nonce, half and half. The others are for the recipients.
 fn begin(recipients: &Recipients, drawn: &[[u8; 32]]) -> Result<(Sealer, Vec<u8>), CannotEncrypt>
-    requires { length drawn.now ≡ specs.recipients_of recipients.now + 2 }
+    requires { length drawn.now ≡ specs.secrets_for recipients.now + 1 }
     ensures begun { (made : _) → result ≡ Ok made → specs.IsBegun recipients.now drawn.now made.0.pieces made.1 }
     ensures refused { (why : _) → result ≡ Err why → specs.IsWhy recipients.now why }
 {
-    let (file_key, nonce) = (half(&drawn[0]), half(&drawn[1]));
-    let stanzas = wrap_all(recipients, &drawn[2..], &file_key)?;
+    let (file_key, nonce) = (front(&drawn[0]), back(&drawn[0]));
+    let stanzas = wrap_all(recipients, &drawn[1..], &file_key)?;
     let mut start = head(&stanzas);
     let code = code(&file_key, &start);
     start.push(b' ');
@@ -130,7 +133,7 @@ fn begin(recipients: &Recipients, drawn: &[[u8; 32]]) -> Result<(Sealer, Vec<u8>
 }
 
 fn wrap_all(recipients: &Recipients, drawn: &[[u8; 32]], file_key: &[u8; 16]) -> Result<Vec<Stanza>, CannotEncrypt>
-    requires { length drawn.now ≡ specs.recipients_of recipients.now }
+    requires { length drawn.now ≡ specs.secrets_for recipients.now }
     ensures wrapped {
         (stanzas : _) → result ≡ Ok stanzas
             → specs.AreFor recipients.now drawn.now file_key.now stanzas × (stanzas ≢ []) × specs.AreStanzas stanzas
@@ -138,24 +141,36 @@ fn wrap_all(recipients: &Recipients, drawn: &[[u8; 32]], file_key: &[u8; 16]) ->
     ensures refused { (why : _) → result ≡ Err why → specs.IsWhy recipients.now why }
 {
     match recipients {
-        Recipients::Keys(keys) => for_keys(keys, drawn, file_key),
+        Recipients::Hybrid(keys) => {
+            let (messages, own) = drawn.split_at(keys.len());
+            for_hybrid_keys(keys, messages, own, file_key)
+        }
+        Recipients::X25519(keys) => for_keys(keys, drawn, file_key),
         Recipients::Passphrase { passphrase, work } => {
             if *work == 0 || *work > HIGHEST_WORK {
                 return Err(CannotEncrypt::Work);
             }
             let mut stanzas = Vec::with_capacity(1);
-            stanzas.push(wrap_with_passphrase(passphrase, &half(&drawn[0]), *work, file_key));
+            stanzas.push(wrap_with_passphrase(passphrase, &front(&drawn[0]), *work, file_key));
             Ok(stanzas)
         }
     }
 }
 
-fn half(secret: &[u8; 32]) -> [u8; 16]
+fn front(secret: &[u8; 32]) -> [u8; 16]
     ensures { result ≡ take 16 secret.now }
 {
-    let mut half = [0; 16];
-    half.copy_from_slice(&secret[..16]);
-    half
+    let mut front = [0; 16];
+    front.copy_from_slice(&secret[..16]);
+    front
+}
+
+fn back(secret: &[u8; 32]) -> [u8; 16]
+    ensures { result ≡ drop 16 secret.now }
+{
+    let mut back = [0; 16];
+    back.copy_from_slice(&secret[16..]);
+    back
 }
 
 fn for_keys(keys: &[[u8; 32]], drawn: &[[u8; 32]], file_key: &[u8; 16]) -> Result<Vec<Stanza>, CannotEncrypt>
@@ -172,6 +187,34 @@ fn for_keys(keys: &[[u8; 32]], drawn: &[[u8; 32]], file_key: &[u8; 16]) -> Resul
     let mut stanzas = Vec::with_capacity(keys.len());
     for i in 0..keys.len() {
         let Some(stanza) = wrap_for_key(&keys[i], &drawn[i], file_key) else { return Err(CannotEncrypt::WeakKey(i)) };
+        stanzas.push(stanza);
+    }
+    Ok(stanzas)
+}
+
+/// Two secrets for each key.
+fn for_hybrid_keys(
+    keys: &[[u8; 1216]],
+    messages: &[[u8; 32]],
+    own: &[[u8; 32]],
+    file_key: &[u8; 16],
+) -> Result<Vec<Stanza>, CannotEncrypt>
+    requires { (length messages.now ≡ length keys.now) × (length own.now ≡ length keys.now) }
+    ensures wrapped {
+        (stanzas : _) → result ≡ Ok stanzas
+            → specs.AreForHybridKeys keys.now messages.now own.now file_key.now stanzas × (stanzas ≢ [])
+                × specs.AreStanzas stanzas
+    }
+    ensures refused { (why : _) → result ≡ Err why → specs.IsNoKeyOrNone keys.now why }
+{
+    if keys.is_empty() {
+        return Err(CannotEncrypt::NobodyToOpenIt);
+    }
+    let mut stanzas = Vec::with_capacity(keys.len());
+    for i in 0..keys.len() {
+        let Some(stanza) = wrap_for_hybrid_key(&keys[i], &messages[i], &own[i], file_key) else {
+            return Err(CannotEncrypt::WeakKey(i));
+        };
         stanzas.push(stanza);
     }
     Ok(stanzas)
