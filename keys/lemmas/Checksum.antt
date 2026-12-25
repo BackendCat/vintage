@@ -1,0 +1,10 @@
+-- The checksum of a text in parts.
+
+from Prim.Native.Nat use ℕ
+from Rattle.keys.specs use mixed, mixed_all
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub mixed_all_append : (state : ℕ) (a b : List ℕ) → mixed_all state (a ++ b) ≡ mixed_all (mixed_all state a) b
+mixed_all_append state [] b = refl
+mixed_all_append state (five ∷ a) b = mixed_all_append (mixed state five) a b

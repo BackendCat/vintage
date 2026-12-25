@@ -1,0 +1,70 @@
+-- Lists of groups of five bits, and their parts.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
+from Rattle.keys.specs use AreFives, eight_fives, to_fives, AreBytes
+from native.List use drop, get_elem?, replicate, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+pub fives_append : (a b : List ℕ) → AreFives a → AreFives b → AreFives (a ++ b)
+fives_append [] b _ all i five is = all i five is
+fives_append (x ∷ a) b all_a all_b zero five is = all_a zero five is
+fives_append (x ∷ a) b all_a all_b (suc i) five is = fives_append a b (λ i. all_a (suc i)) all_b i five is
+
+pub fives_take : (count : ℕ) (fives : List ℕ) → AreFives fives → AreFives (take count fives)
+fives_take zero fives _ i five is = absurd (cc only (is))
+fives_take (suc count) [] all i five is = all i five is
+fives_take (suc count) (x ∷ fives) all zero five is = all zero five is
+fives_take (suc count) (x ∷ fives) all (suc i) five is = fives_take count fives (λ i. all (suc i)) i five is
+
+pub fives_drop : (count : ℕ) (fives : List ℕ) → AreFives fives → AreFives (drop count fives)
+fives_drop zero fives all = all
+fives_drop (suc count) [] all = all
+fives_drop (suc count) (x ∷ fives) all = fives_drop count fives (λ i. all (suc i))
+
+pub fives_zeros : (count : ℕ) → AreFives (replicate count 0)
+unfolding replicate
+fives_zeros zero i five is = absurd (cc only (is))
+fives_zeros (suc count) zero five is = grind only (is)
+fives_zeros (suc count) (suc i) five is = fives_zeros count i five is
+
+pub one_five : (five : ℕ) → five < 32 → AreFives [ five ]
+one_five five small zero other is = grind only (small, is)
+one_five five small (suc i) other is = absurd (cc only (is))
+
+eight_small : (a b c d e : ℕ) → a < 256 → b < 256 → c < 256 → d < 256 → e < 256 → AreFives (eight_fives [ a, b, c, d, e ])
+eight_small a b c d e small_a small_b small_c small_d small_e i five is =
+    let is_a : a / 8 < 32 = omega in
+    let is_b : a % 8 * 4 + b / 64 < 32 = omega in
+    let is_c : b % 2 * 16 + c / 16 < 32 = omega in
+    let is_d : c % 16 * 2 + d / 128 < 32 = omega in
+    let is_e : d % 4 * 8 + e / 32 < 32 = omega in
+    go i is_a is_b is_c is_d is_e is
+  where
+    go : (i : ℕ) → a / 8 < 32 → a % 8 * 4 + b / 64 < 32 → b % 2 * 16 + c / 16 < 32 → c % 16 * 2 + d / 128 < 32 → d % 4 * 8 + e / 32 < 32
+        → get_elem? (eight_fives [ a, b, c, d, e ]) i ≡ some five → five < 32
+    go zero p q r s t is = grind only (is, p)
+    go (suc zero) p q r s t is = grind only (is, q)
+    go (suc (suc zero)) p q r s t is = grind only (is)
+    go (suc (suc (suc zero))) p q r s t is = grind only (is, r)
+    go (suc (suc (suc (suc zero)))) p q r s t is = grind only (is, s)
+    go (suc (suc (suc (suc (suc zero))))) p q r s t is = grind only (is)
+    go (suc (suc (suc (suc (suc (suc zero)))))) p q r s t is = grind only (is, t)
+    go (suc (suc (suc (suc (suc (suc (suc zero))))))) p q r s t is = grind only (is)
+    go (suc (suc (suc (suc (suc (suc (suc (suc i)))))))) p q r s t is = absurd (cc only (is))
+
+pub small_fives : (bytes : List ℕ) → AreBytes bytes → AreFives (to_fives bytes)
+unfolding to_fives
+small_fives [] _ = λ i five is. absurd (cc only (is))
+small_fives (a ∷ []) all = fives_take 2 (eight_fives [ a, 0, 0, 0, 0 ]) (eight_small a 0 0 0 0 (all 0 a refl) omega omega omega omega)
+small_fives (a ∷ b ∷ []) all =
+    fives_take 4 (eight_fives [ a, b, 0, 0, 0 ]) (eight_small a b 0 0 0 (all 0 a refl) (all 1 b refl) omega omega omega)
+small_fives (a ∷ b ∷ c ∷ []) all =
+    fives_take 5 (eight_fives [ a, b, c, 0, 0 ]) (eight_small a b c 0 0 (all 0 a refl) (all 1 b refl) (all 2 c refl) omega omega)
+small_fives (a ∷ b ∷ c ∷ d ∷ []) all =
+    fives_take 7 (eight_fives [ a, b, c, d, 0 ]) (eight_small a b c d 0 (all 0 a refl) (all 1 b refl) (all 2 c refl) (all 3 d refl) omega)
+small_fives (a ∷ b ∷ c ∷ d ∷ e ∷ rest) all =
+    fives_append (eight_fives [ a, b, c, d, e ]) (to_fives rest)
+      (eight_small a b c d e (all 0 a refl) (all 1 b refl) (all 2 c refl) (all 3 d refl) (all 4 e refl))
+      (small_fives rest (λ i. all (suc (suc (suc (suc (suc i)))))))

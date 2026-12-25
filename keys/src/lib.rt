@@ -3,6 +3,8 @@
 #![targets("x86_64-linux")]
 #![total]
 
+ghost { from Rattle.keys.specs.Lemmas.Fives use five_bytes as bytes_of };
+
 const SYMBOLS: [u8; 32] = *b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
 /// A key with a prefix, which has small letters.
@@ -11,7 +13,7 @@ pub fn text(prefix: &[u8], key: &[u8]) -> Vec<u8>
 {
     let fives = to_fives(key);
     let check = checksum(prefix, &fives);
-    let mut text = Vec::with_capacity(prefix.len() + fives.len() + 7);
+    let mut text = Vec::new();
     text.extend_from_slice(prefix);
     text.push(b'1');
     for &five in &fives {
@@ -120,51 +122,36 @@ fn five_of(letter: u8) -> u8
 
 /// The bits in groups of five, filled up with zeros at the end.
 fn to_fives(bytes: &[u8]) -> Vec<u8>
-    ensures { result ≡ specs.to_fives bytes.now }
+    ensures value { result ≡ specs.to_fives bytes.now }
+    ensures small { specs.AreFives result }
 {
     let mut fives = Vec::new();
     let mut rest = bytes;
-    while let Some((&[a, b, c, d, e], after)) = rest.split_first_chunk::<5>() {
-        fives.push(a / 8);
-        fives.push(a % 8 * 4 + b / 64);
-        fives.push(b / 2 % 32);
-        fives.push(b % 2 * 16 + c / 16);
-        fives.push(c % 16 * 2 + d / 128);
-        fives.push(d / 4 % 32);
-        fives.push(d % 4 * 8 + e / 32);
-        fives.push(e % 32);
+    while let Some((group, after)) = rest.split_first_chunk::<5>() {
+        fives.extend_from_slice(&eight_fives(group));
         rest = after;
     }
-    match *rest {
-        [a] => {
-            fives.push(a / 8);
-            fives.push(a % 8 * 4);
-        }
-        [a, b] => {
-            fives.push(a / 8);
-            fives.push(a % 8 * 4 + b / 64);
-            fives.push(b / 2 % 32);
-            fives.push(b % 2 * 16);
-        }
-        [a, b, c] => {
-            fives.push(a / 8);
-            fives.push(a % 8 * 4 + b / 64);
-            fives.push(b / 2 % 32);
-            fives.push(b % 2 * 16 + c / 16);
-            fives.push(c % 16 * 2);
-        }
-        [a, b, c, d] => {
-            fives.push(a / 8);
-            fives.push(a % 8 * 4 + b / 64);
-            fives.push(b / 2 % 32);
-            fives.push(b % 2 * 16 + c / 16);
-            fives.push(c % 16 * 2 + d / 128);
-            fives.push(d / 4 % 32);
-            fives.push(d % 4 * 8);
-        }
-        _ => {}
-    }
+    let mut last = [0; 5];
+    last[..rest.len()].copy_from_slice(rest);
+    fives.extend_from_slice(&eight_fives(&last)[..(rest.len() * 8 + 4) / 5]);
     fives
+}
+
+fn eight_fives(bytes: &[u8; 5]) -> [u8; 8]
+    ensures value { result ≡ specs.eight_fives bytes.now }
+    ensures small { specs.AreFives result }
+{
+    let [a, b, c, d, e] = *bytes;
+    [
+        a / 8,
+        a % 8 * 4 + b / 64,
+        b / 2 % 32,
+        b % 2 * 16 + c / 16,
+        c % 16 * 2 + d / 128,
+        d / 4 % 32,
+        d % 4 * 8 + e / 32,
+        e % 32,
+    ]
 }
 
 /// The bytes that `to_fives` made these of. Of others, some bytes.
@@ -174,27 +161,28 @@ fn from_fives(fives: &[u8]) -> Vec<u8>
 {
     let mut bytes = Vec::new();
     let mut rest = fives;
-    while let Some((&[p, q, r, s, t, u, v, w], after)) = rest.split_first_chunk::<8>() {
-        bytes.push(p * 8 + q / 4);
-        bytes.push(q % 4 * 64 + r * 2 + s / 16);
-        bytes.push(s % 16 * 16 + t / 2);
-        bytes.push(t % 2 * 128 + u * 4 + v / 8);
-        bytes.push(v % 8 * 32 + w);
+    while let Some((group, after)) = rest.split_first_chunk::<8>() {
+        bytes.extend_from_slice(&five_bytes(group));
         rest = after;
     }
-    if let [p, q, ..] = *rest {
-        bytes.push(p * 8 + q / 4);
-        if let [_, _, r, s, ..] = *rest {
-            bytes.push(q % 4 * 64 + r * 2 + s / 16);
-            if let [_, _, _, _, t, ..] = *rest {
-                bytes.push(s % 16 * 16 + t / 2);
-                if let [_, _, _, _, _, u, v, ..] = *rest {
-                    bytes.push(t % 2 * 128 + u * 4 + v / 8);
-                }
-            }
-        }
-    }
+    let mut last = [0; 8];
+    last[..rest.len()].copy_from_slice(rest);
+    bytes.extend_from_slice(&five_bytes(&last)[..rest.len() * 5 / 8]);
     bytes
+}
+
+fn five_bytes(fives: &[u8; 8]) -> [u8; 5]
+    requires { specs.AreFives fives.now }
+    ensures { result ≡ bytes_of fives.now }
+{
+    let [p, q, r, s, t, u, v, w] = *fives;
+    [
+        p * 8 + q / 4,
+        q % 4 * 64 + r * 2 + s / 16,
+        s % 16 * 16 + t / 2,
+        t % 2 * 128 + u * 4 + v / 8,
+        v % 8 * 32 + w,
+    ]
 }
 
 fn checksum(prefix: &[u8], fives: &[u8]) -> [u8; 6]
@@ -213,17 +201,17 @@ fn checksum(prefix: &[u8], fives: &[u8]) -> [u8; 6]
     for &five in fives {
         state = mixed(state, five);
     }
-    for _ in 0..6 {
-        state = mixed(state, 0);
+    for &zero in &[0; 6] {
+        state = mixed(state, zero);
     }
     let state = state ^ 1;
     [
-        (state >> 25 & 31) as u8,
-        (state >> 20 & 31) as u8,
-        (state >> 15 & 31) as u8,
-        (state >> 10 & 31) as u8,
-        (state >> 5 & 31) as u8,
-        (state & 31) as u8,
+        (state / (1 << 25) % 32) as u8,
+        (state / (1 << 20) % 32) as u8,
+        (state / (1 << 15) % 32) as u8,
+        (state / (1 << 10) % 32) as u8,
+        (state / (1 << 5) % 32) as u8,
+        (state % 32) as u8,
     ]
 }
 
@@ -231,21 +219,21 @@ fn checksum(prefix: &[u8], fives: &[u8]) -> [u8; 6]
 fn mixed(state: u32, five: u8) -> u32
     ensures { result ≡ specs.mixed state five }
 {
-    let top = state >> 25;
-    let mut next = (state & 0x1ff_ffff) << 5 ^ five as u32;
-    if top & 1 != 0 {
+    let top = state / (1 << 25);
+    let mut next = state % (1 << 25) * 32 ^ five as u32;
+    if top % 2 == 1 {
         next ^= 0x3b6a_57b2;
     }
-    if top & 2 != 0 {
+    if top / 2 % 2 == 1 {
         next ^= 0x2650_8e6d;
     }
-    if top & 4 != 0 {
+    if top / 4 % 2 == 1 {
         next ^= 0x1ea1_19fa;
     }
-    if top & 8 != 0 {
+    if top / 8 % 2 == 1 {
         next ^= 0x3d42_33dd;
     }
-    if top & 16 != 0 {
+    if top / 16 % 2 == 1 {
         next ^= 0x2a14_62b3;
     }
     next

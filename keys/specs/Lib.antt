@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from RattleGenerated.Prelude use bit_xor
 from native.Bool use eqb, leb
-from native.List use get_elem?, get_or, length
+from native.List use get_elem?, get_or, take
 from std.Bool use cond, ◌&&◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
@@ -28,17 +28,20 @@ SYMBOLS =
 abbrev pub symbol : ℕ → ℕ
 symbol five = get_or SYMBOLS five 0
 
--- The bits of all bytes, the highest first, in groups of five. The last group is filled up with zeros.
+-- The 40 bits of five bytes in groups of five, the highest first.
+abbrev pub eight_fives : (bytes : List ℕ) → List ℕ
+eight_fives (a ∷ b ∷ c ∷ d ∷ e ∷ _) =
+    [ a / 8, a % 8 * 4 + b / 64, b / 2 % 32, b % 2 * 16 + c / 16, c % 16 * 2 + d / 128, d / 4 % 32, d % 4 * 8 + e / 32, e % 32 ]
+eight_fives _ = []
+
+-- The bits of all bytes in groups of five. The last group is filled up with zeros.
 unfoldable pub to_fives : (bytes : List ℕ) → List ℕ
 to_fives [] = []
-to_fives (a ∷ []) = [ a / 8, a % 8 * 4 ]
-to_fives (a ∷ b ∷ []) = [ a / 8, a % 8 * 4 + b / 64, b / 2 % 32, b % 2 * 16 ]
-to_fives (a ∷ b ∷ c ∷ []) = [ a / 8, a % 8 * 4 + b / 64, b / 2 % 32, b % 2 * 16 + c / 16, c % 16 * 2 ]
-to_fives (a ∷ b ∷ c ∷ d ∷ []) =
-    [ a / 8, a % 8 * 4 + b / 64, b / 2 % 32, b % 2 * 16 + c / 16, c % 16 * 2 + d / 128, d / 4 % 32, d % 4 * 8 ]
-to_fives (a ∷ b ∷ c ∷ d ∷ e ∷ rest) =
-    [ a / 8, a % 8 * 4 + b / 64, b / 2 % 32, b % 2 * 16 + c / 16, c % 16 * 2 + d / 128, d / 4 % 32, d % 4 * 8 + e / 32, e % 32 ]
-    ++ to_fives rest
+to_fives (a ∷ []) = take 2 (eight_fives [ a, 0, 0, 0, 0 ])
+to_fives (a ∷ b ∷ []) = take 4 (eight_fives [ a, b, 0, 0, 0 ])
+to_fives (a ∷ b ∷ c ∷ []) = take 5 (eight_fives [ a, b, c, 0, 0 ])
+to_fives (a ∷ b ∷ c ∷ d ∷ []) = take 7 (eight_fives [ a, b, c, d, 0 ])
+to_fives (a ∷ b ∷ c ∷ d ∷ e ∷ rest) = eight_fives [ a, b, c, d, e ] ++ to_fives rest
 
 -- `generator`, if this bit of `top` is set.
 abbrev pub if_set : (top bit generator : ℕ) → ℕ

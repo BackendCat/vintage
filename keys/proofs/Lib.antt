@@ -1,6 +1,259 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
-from Rattle.core.specs.Lemmas.Auto use with_elements
-from std.List use append-nil, append_assoc
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.keys.crate.needs use
+    checksum-returns-goal, from_fives-five_bytes-2-requires-goal, from_fives-loop-rest-preserved-goal, from_fives-returns-goal,
+    mixed-returns-goal, parsed-loop-letter-init-goal, parsed-loop-letter-preserved-goal, parsed-returns-goal, text-loop-five-2-preserved-goal,
+    text-loop-five-preserved-goal, text-symbol-2-requires-goal, text-symbol-requires-goal, to_fives-loop-rest-preserved-goal,
+    to_fives-returns-clause-small-goal, to_fives-returns-goal
+from Rattle.keys.specs use AreFives, eight_fives, if_set, mixed, mixed_all, symbol, to_fives as fives_of
+from Rattle.keys.specs.Lemmas.Fives use bytes_again, five_bytes as bytes_of, last_bytes, last_fives, next_bytes, next_fives, to_bytes
+from Rattle.keys.specs.Lemmas.Small use fives_append, fives_drop, fives_take, fives_zeros, one_five, small_fives
+from Rattle.keys.specs.Lemmas.Spelling use IsReadSoFar, Spells, all_read, letter_read, letters_of
+from Rattle.keys.specs.Lemmas.Checksum use mixed_all_append
+from RattleGenerated.Prelude use bit_xor
+from native.Bits use bit_xor-zero
+from native.List use drop, drop-take, get_elem?, length, length-append, replicate, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
+
+-- ---- Text
+
+pub text-symbol-requires {𝓁} : text-symbol-requires-goal {𝓁}
+text-symbol-requires known =
+    let split : known.loop-five.five-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    known.loop-five.invariant.0 0 known.in-Some.field-0.now (ap (λ l. get_elem? l 0) split)
+
+pub text-symbol-2-requires {𝓁} : text-symbol-2-requires-goal {𝓁}
+text-symbol-2-requires known =
+    let split : known.loop-five-2.five-iterator ≡ known.in-Some-next.field-0.now ∷ known.borrow-next-2.new =
+      grind only (known.next-2.ensures.value, known.in-Some-next.is) in
+    known.loop-five-2.invariant.0 0 known.in-Some-next.field-0.now (ap (λ l. get_elem? l 0) split)
+
+pub text-loop-five-preserved {𝓁} : text-loop-five-preserved-goal {𝓁}
+text-loop-five-preserved known =
+    let five = known.in-Some.field-0.now in
+    let after = known.borrow-next.new in
+    let split : known.loop-five.five-iterator ≡ five ∷ after = grind only (known.next.ensures.value, known.in-Some.is) in
+    let small : AreFives (five ∷ after) = subst AreFives split known.loop-five.invariant.0 in
+    ((λ i. small (suc i)),
+     ap (λ text. text ++ map symbol after) (known.push-2.ensures.value ∙ ap (λ s. known.loop-five.text ++ [ s ]) known.symbol.ensures.value)
+     ∙ append_assoc known.loop-five.text [ symbol five ] (map symbol after)
+     ∙ ap (λ l. known.loop-five.text ++ map symbol l) (sym split)
+     ∙ known.loop-five.invariant.1)
+
+pub text-loop-five-2-preserved {𝓁} : text-loop-five-2-preserved-goal {𝓁}
+text-loop-five-2-preserved known =
+    let five = known.in-Some-next.field-0.now in
+    let after = known.borrow-next-2.new in
+    let split : known.loop-five-2.five-iterator ≡ five ∷ after = grind only (known.next-2.ensures.value, known.in-Some-next.is) in
+    let small : AreFives (five ∷ after) = subst AreFives split known.loop-five-2.invariant.0 in
+    ((λ i. small (suc i)),
+     ap (λ text. text ++ map symbol after) (known.push-3.ensures.value ∙ ap (λ s. known.loop-five-2.text ++ [ s ]) known.symbol-2.ensures.value)
+     ∙ append_assoc known.loop-five-2.text [ symbol five ] (map symbol after)
+     ∙ ap (λ l. known.loop-five-2.text ++ map symbol l) (sym split)
+     ∙ known.loop-five-2.invariant.1)
+
+pub parsed-loop-letter-init {𝓁} : parsed-loop-letter-init-goal {𝓁}
+parsed-loop-letter-init known =
+    let none : known.with_capacity-fives.result ≡ [] = known.with_capacity-fives.ensures.value in
+    ((λ i five is. absurd (cc only (none, is, ap (λ l. get_elem? l i) none))),
+     λ all small spelled. (all, small, spelled, ap (λ l. l ++ all) (sym none)))
+
+pub parsed-loop-letter-preserved {𝓁} : parsed-loop-letter-preserved-goal {𝓁}
+parsed-loop-letter-preserved known =
+    let letter = known.in-Some.field-0.now in
+    let five = known.five_of.result in
+    let split : known.loop-letter.letter-iterator ≡ letter ∷ known.borrow-next.new =
+      grind only (known.next.ensures.value, known.in-Some.is) in
+    let pushed : known.borrow-push.new ≡ known.loop-letter.fives ++ [ five ] = known.push.ensures.value in
+    (subst AreFives (sym pushed)
+       (fives_append known.loop-letter.fives [ five ] known.loop-letter.invariant.0 (one_five five known.five_of.ensures.small)),
+     subst (λ (found : List ℕ). IsReadSoFar known.into_iter.result found known.borrow-next.new) (sym pushed)
+       (letter_read known.into_iter.result known.loop-letter.fives known.borrow-next.new letter five known.five_of.ensures.value
+         (subst (λ (rest : List ℕ). IsReadSoFar known.into_iter.result known.loop-letter.fives rest) split known.loop-letter.invariant.1)))
+
+pub parsed-returns {𝓁} : parsed-returns-goal {𝓁}
+parsed-returns known prefix key is_len small spelled =
+    let given = known.args.given.now in
+    let cut = letters_of prefix key given spelled in
+    let start : known.saturating_add-start.result ≡ length prefix + 1 =
+      grind only (known.saturating_add-start.ensures.value, known.wide_words.address_space, known.target-width, known.ranges.given-length, is_len, cut.0) in
+    let end : known.saturating_sub-end.result ≡ length given - 6 =
+      known.saturating_sub-end.ensures.value ∙ ap (λ n. n - 6) known.len.ensures.value in
+    let picked : known.index.result.now
+          ≡ take (known.saturating_sub-end.result - known.saturating_add-start.result) (drop known.saturating_add-start.result given) =
+      known.index.ensures.value
+      ∙ drop-take known.saturating_add-start.result known.saturating_sub-end.result given in
+    let letters : known.into_iter.result ≡ take (length given - 6 - (length prefix + 1)) (drop (length prefix + 1) given) =
+      grind only (known.into_iter.ensures.value) ∙ picked
+      ∙ (λ i. take (end i - start i) (drop (start i) given)) in
+    let at_end : known.loop-letter.letter-iterator ≡ [] = grind only (known.next.ensures.value, known.in-None.is) in
+    let read : IsReadSoFar known.into_iter.result known.loop-letter.fives [] =
+      subst (λ (rest : List ℕ). IsReadSoFar known.into_iter.result known.loop-letter.fives rest) at_end known.loop-letter.invariant.1 in
+    let fives : known.loop-letter.fives ≡ fives_of key =
+      all_read known.into_iter.result known.loop-letter.fives (fives_of key) read (small_fives key small)
+        (subst (λ (letters : List ℕ). Spells (fives_of key) letters) (sym letters) cut.1) in
+    known.from_fives.ensures.value key small (grind only (known.deref.ensures.value) ∙ fives)
+
+-- ---- Groups of bits
+
+pub to_fives-loop-rest-preserved {𝓁} : to_fives-loop-rest-preserved-goal {𝓁}
+to_fives-loop-rest-preserved known =
+    let group = known.in-Some.field-0.0.now in
+    let after = known.in-Some.field-0.1.now in
+    let rest = known.loop-rest.rest.now in
+    let split : rest ≡ group ++ after = grind only (known.split_first_chunk.ensures.value, known.in-Some.is, take-append-drop 5 rest) in
+    let pushed : known.borrow-extend_from_slice.new ≡ known.loop-rest.fives ++ eight_fives group =
+      grind only (with_lists, known.extend_from_slice.ensures.value)
+      ∙ ap (λ l. known.loop-rest.fives ++ l) known.eight_fives.ensures.value in
+    (subst AreFives (sym pushed)
+       (fives_append known.loop-rest.fives (eight_fives group) known.loop-rest.invariant.0
+         (subst AreFives known.eight_fives.ensures.value known.eight_fives.ensures.small)),
+     ap (λ l. l ++ fives_of after) pushed
+     ∙ append_assoc known.loop-rest.fives (eight_fives group) (fives_of after)
+     ∙ ap (λ l. known.loop-rest.fives ++ l) (sym (next_fives group after known.ranges-group.group-length) ∙ ap (λ l. fives_of l) (sym split))
+     ∙ known.loop-rest.invariant.1)
+
+pub to_fives-returns {𝓁} : to_fives-returns-goal {𝓁}
+unfolding replicate
+to_fives-returns known =
+    let rest = known.loop-rest.rest.now in
+    let short : length rest < 5 = grind only (known.split_first_chunk.ensures.value, known.in-None.is) in
+    let last : known.borrow-index.new ≡ rest ++ replicate (5 - length rest) 0 =
+      grind (known.index.ensures.value, known.copy_from_slice.ensures.value, known.len.ensures.value) in
+    let picked : known.index-2.result.now ≡ take ((length rest * 8 + 4) / 5) (eight_fives (rest ++ replicate (5 - length rest) 0)) =
+      grind only (known.index-2.ensures.value, known.len-2.ensures.value)
+      ∙ ap (λ l. take ((length rest * 8 + 4) / 5) l) (known.eight_fives-2.ensures.value ∙ ap (λ l. eight_fives l) last) in
+    grind only (with_lists, known.extend_from_slice-2.ensures.value)
+    ∙ ap (λ l. known.loop-rest.fives ++ l) (picked ∙ last_fives rest short)
+    ∙ known.loop-rest.invariant.1
+
+pub to_fives-returns-clause-small {𝓁} : to_fives-returns-clause-small-goal {𝓁}
+to_fives-returns-clause-small known =
+    let picked : known.index-2.result.now ≡ take ((known.len-2.result * 8 + 4) / 5) known.eight_fives-2.result =
+      grind only (known.index-2.ensures.value) in
+    let whole : known.borrow-extend_from_slice-2.new ≡ known.loop-rest.fives ++ known.index-2.result.now =
+      grind only (with_lists, known.extend_from_slice-2.ensures.value) in
+    subst AreFives (sym whole)
+      (fives_append known.loop-rest.fives known.index-2.result.now known.loop-rest.invariant.0
+        (subst AreFives (sym picked)
+          (fives_take ((known.len-2.result * 8 + 4) / 5) known.eight_fives-2.result known.eight_fives-2.ensures.small)))
+
+pub from_fives-loop-rest-preserved {𝓁} : from_fives-loop-rest-preserved-goal {𝓁}
+from_fives-loop-rest-preserved known =
+    let group = known.in-Some.field-0.0.now in
+    let after = known.in-Some.field-0.1.now in
+    let rest = known.loop-rest.rest.now in
+    let split : rest ≡ group ++ after = grind only (known.split_first_chunk.ensures.value, known.in-Some.is, take-append-drop 8 rest) in
+    let behind : after ≡ drop 8 rest = grind only (known.split_first_chunk.ensures.value, known.in-Some.is) in
+    let pushed : known.borrow-extend_from_slice.new ≡ known.loop-rest.bytes ++ bytes_of group =
+      grind only (with_lists, known.extend_from_slice.ensures.value)
+      ∙ ap (λ l. known.loop-rest.bytes ++ l) known.five_bytes.ensures.value in
+    (subst AreFives (sym behind) (fives_drop 8 rest known.loop-rest.invariant.0),
+     ap (λ l. l ++ to_bytes after) pushed
+     ∙ append_assoc known.loop-rest.bytes (bytes_of group) (to_bytes after)
+     ∙ ap (λ l. known.loop-rest.bytes ++ l) (sym (next_bytes group after known.ranges-group.group-length) ∙ ap (λ l. to_bytes l) (sym split))
+     ∙ known.loop-rest.invariant.1)
+
+pub from_fives-five_bytes-2-requires {𝓁} : from_fives-five_bytes-2-requires-goal {𝓁}
+unfolding replicate
+from_fives-five_bytes-2-requires known =
+    let rest = known.loop-rest.rest.now in
+    let short : length rest < 8 = grind only (known.split_first_chunk.ensures.value, known.in-None.is) in
+    let last : known.borrow-index.new ≡ rest ++ replicate (8 - length rest) 0 =
+      grind (known.index.ensures.value, known.copy_from_slice.ensures.value, known.len.ensures.value) in
+    subst AreFives (sym last)
+      (fives_append rest (replicate (8 - length rest) 0) known.loop-rest.invariant.0 (fives_zeros (8 - length rest)))
+
+pub from_fives-returns {𝓁} : from_fives-returns-goal {𝓁}
+unfolding replicate
+from_fives-returns known bytes small same =
+    let rest = known.loop-rest.rest.now in
+    let short : length rest < 8 = grind only (known.split_first_chunk.ensures.value, known.in-None.is) in
+    let last : known.borrow-index.new ≡ rest ++ replicate (8 - length rest) 0 =
+      grind (known.index.ensures.value, known.copy_from_slice.ensures.value, known.len.ensures.value) in
+    let picked : known.index-2.result.now ≡ take (length rest * 5 / 8) (bytes_of (rest ++ replicate (8 - length rest) 0)) =
+      grind only (known.index-2.ensures.value, known.len-2.ensures.value)
+      ∙ ap (λ l. take (length rest * 5 / 8) l) (known.five_bytes-2.ensures.value ∙ ap (λ l. bytes_of l) last) in
+    grind only (with_lists, known.extend_from_slice-2.ensures.value)
+    ∙ ap (λ l. known.loop-rest.bytes ++ l) (picked ∙ last_bytes rest short)
+    ∙ known.loop-rest.invariant.1 ∙ ap (λ l. to_bytes l) same ∙ bytes_again bytes small
+
+-- ---- Checksum
+
+-- What an `if` over a bit of `top` gives.
+set_or_not : (top bit generator before after : ℕ)
+    → ((top / bit % 2 ≡ 1) × (after ≡ bit_xor before generator)) ⊎ (¬ (top / bit % 2 ≡ 1) × (after ≡ before))
+    → after ≡ bit_xor before (if_set top bit generator)
+set_or_not top bit generator before after (inl (set, is)) = grind only (set, is)
+set_or_not top bit generator before after (inr (unset, is)) = grind only (unset, is, bit_xor-zero before)
+
+pub mixed-returns {𝓁} : mixed-returns-goal {𝓁}
+unfolding mixed
+mixed-returns known =
+    let top = known.top.result in
+    let bit_1 : known.if-top-eq1.next ≡ bit_xor known.next.result (if_set top 1 996825010) =
+      set_or_not top 1 996825010 known.next.result known.if-top-eq1.next
+        (elim known.if-top-eq1.branch [
+          | inl way ↦ inl (grind only (way.if-top-eq1.is), way.next-is ∙ way.next-2.is)
+          | inr way ↦ inr (grind only (way.if-top-eq1.is), way.next-is) ]) in
+    let bit_2 : known.if-top-eq1-2.next ≡ bit_xor known.if-top-eq1.next (if_set top 2 642813549) =
+      set_or_not top 2 642813549 known.if-top-eq1.next known.if-top-eq1-2.next
+        (elim known.if-top-eq1-2.branch [
+          | inl way ↦ inl (grind only (way.if-top-eq1-2.is), way.next-is ∙ way.next-2.is)
+          | inr way ↦ inr (grind only (way.if-top-eq1-2.is), way.next-is) ]) in
+    let bit_4 : known.if-top-eq1-3.next ≡ bit_xor known.if-top-eq1-2.next (if_set top 4 513874426) =
+      set_or_not top 4 513874426 known.if-top-eq1-2.next known.if-top-eq1-3.next
+        (elim known.if-top-eq1-3.branch [
+          | inl way ↦ inl (grind only (way.if-top-eq1-3.is), way.next-is ∙ way.next-2.is)
+          | inr way ↦ inr (grind only (way.if-top-eq1-3.is), way.next-is) ]) in
+    let bit_8 : known.if-top-eq1-4.next ≡ bit_xor known.if-top-eq1-3.next (if_set top 8 1027748829) =
+      set_or_not top 8 1027748829 known.if-top-eq1-3.next known.if-top-eq1-4.next
+        (elim known.if-top-eq1-4.branch [
+          | inl way ↦ inl (grind only (way.if-top-eq1-4.is), way.next-is ∙ way.next-2.is)
+          | inr way ↦ inr (grind only (way.if-top-eq1-4.is), way.next-is) ]) in
+    let bit_16 : known.if-top-eq1-5.next ≡ bit_xor known.if-top-eq1-4.next (if_set top 16 705979059) =
+      set_or_not top 16 705979059 known.if-top-eq1-4.next known.if-top-eq1-5.next
+        (elim known.if-top-eq1-5.branch [
+          | inl way ↦ inl (grind only (way.if-top-eq1-5.is), way.next-is ∙ way.next-2.is)
+          | inr way ↦ inr (grind only (way.if-top-eq1-5.is), way.next-is) ]) in
+    bit_16
+    ∙ ap (λ s. bit_xor s (if_set top 16 705979059)) (bit_8
+      ∙ ap (λ s. bit_xor s (if_set top 8 1027748829)) (bit_4
+        ∙ ap (λ s. bit_xor s (if_set top 4 513874426)) (bit_2
+          ∙ ap (λ s. bit_xor s (if_set top 2 642813549)) (bit_1
+            ∙ ap (λ s. bit_xor s (if_set top 1 996825010)) known.next.is))))
+    ∙ ap (λ top. bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (known.args.state % 2 ^ 25 * 32) known.args.five)
+        (if_set top 1 996825010)) (if_set top 2 642813549)) (if_set top 4 513874426)) (if_set top 8 1027748829)) (if_set top 16 705979059))
+      known.top.is
+
+pub checksum-returns {𝓁} : checksum-returns-goal {𝓁}
+checksum-returns known =
+    let prefix = known.args.prefix.now in
+    let high = map (λ letter. letter / 32) prefix in
+    let low = map (λ letter. letter % 32) prefix in
+    let fives = known.args.fives.now in
+    let first : known.loop-letter.state ≡ mixed_all 1 high =
+      grind only (known.next.ensures.value, known.in-None.is, known.loop-letter.invariant) in
+    let second : known.loop-letter-2.state ≡ mixed_all known.mixed-state-2.result low =
+      grind only (known.next-2.ensures.value, known.in-None-next.is, known.loop-letter-2.invariant) in
+    let third : known.loop-five.state ≡ mixed_all known.loop-letter-2.state fives =
+      grind only (known.next-3.ensures.value, known.in-None-next-2.is, known.loop-five.invariant) in
+    let fourth : known.loop-zero.state ≡ mixed_all known.loop-five.state [ 0, 0, 0, 0, 0, 0 ] =
+      grind only (known.next-4.ensures.value, known.in-None-next-3.is, known.loop-zero.invariant) in
+    let all : known.loop-zero.state ≡ mixed_all 1 (high ++ 0 ∷ low ++ fives ++ [ 0, 0, 0, 0, 0, 0 ]) =
+      fourth
+      ∙ ap (λ s. mixed_all s [ 0, 0, 0, 0, 0, 0 ])
+        (third ∙ ap (λ s. mixed_all s fives)
+          (second ∙ ap (λ s. mixed_all s low) (known.mixed-state-2.ensures.value ∙ ap (λ s. mixed s 0) first)
+           ∙ sym (mixed_all_append 1 high (0 ∷ low)))
+         ∙ sym (mixed_all_append 1 (high ++ 0 ∷ low) fives))
+      ∙ sym (mixed_all_append 1 (high ++ 0 ∷ low ++ fives) [ 0, 0, 0, 0, 0, 0 ]) in
+    let state = known.state.is ∙ ap (λ s. bit_xor s 1) all in
+    λ i. [ state i / 2 ^ 25 % 32, state i / 2 ^ 20 % 32, state i / 2 ^ 15 % 32, state i / 2 ^ 10 % 32, state i / 2 ^ 5 % 32, state i % 32 ]

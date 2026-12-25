@@ -1,0 +1,85 @@
+-- The letters of a text, in small or in capital ones.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.keys.specs use AreFives, IsText, capital, capitals, checksum, symbol, text, to_fives
+from native.List use drop, drop_left, length, length-append, length-map, take, take_left
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Spells : (fives letters : List ℕ) → Type 0
+Spells fives letters = (letters ≡ map symbol fives) ⊎ (letters ≡ capitals (map symbol fives))
+
+-- `letters` spell `all`, and those behind `found` are not read yet.
+abbrev pub IsReadSoFar : (letters found rest : List ℕ) → Type 0
+IsReadSoFar letters found rest =
+    (all : List ℕ) → AreFives all → Spells all letters
+    → (more : List ℕ) × AreFives more × Spells more rest × (all ≡ found ++ more)
+
+pub letter_read : (letters found rest : List ℕ) (letter value : ℕ)
+    → ((five : ℕ) → five < 32 → (letter ≡ symbol five) ⊎ (letter ≡ capital (symbol five)) → value ≡ five)
+    → IsReadSoFar letters found (letter ∷ rest)
+    → IsReadSoFar letters (found ++ [ value ]) rest
+letter_read letters found rest letter value is_value so_far all small spelled =
+    let was = so_far all small spelled in
+    go was.0 was.1 was.2 was.3
+  where
+    go : (more : List ℕ) → AreFives more → Spells more (letter ∷ rest) → all ≡ found ++ more
+        → (more : List ℕ) × AreFives more × Spells more rest × (all ≡ (found ++ [ value ]) ++ more)
+    go [] _ (inl is) _ = absurd (cc only (is))
+    go [] _ (inr is) _ = absurd (cc only (is))
+    go (five ∷ more) small (inl is) whole =
+        let same : value ≡ five = is_value five (small 0 five refl) (inl (cc only (is))) in
+        (more, (λ i. small (suc i)), inl (cc only (is)),
+         whole ∙ sym (append_assoc found [ five ] more) ∙ ap (λ v. (found ++ [ v ]) ++ more) (sym same))
+    go (five ∷ more) small (inr is) whole =
+        let same : value ≡ five = is_value five (small 0 five refl) (inr (cc only (is))) in
+        (more, (λ i. small (suc i)), inr (cc only (is)),
+         whole ∙ sym (append_assoc found [ five ] more) ∙ ap (λ v. (found ++ [ v ]) ++ more) (sym same))
+
+pub all_read : (letters found all : List ℕ) → IsReadSoFar letters found [] → AreFives all → Spells all letters → found ≡ all
+all_read letters found all so_far small spelled =
+    let was = so_far all small spelled in
+    go was.0 was.2 was.3
+  where
+    go : (more : List ℕ) → Spells more [] → all ≡ found ++ more → found ≡ all
+    go [] _ whole = grind only (whole, append-nil found)
+    go (five ∷ more) (inl is) _ = absurd (cc only (is))
+    go (five ∷ more) (inr is) _ = absurd (cc only (is))
+
+capitals_append : (a b : List ℕ) → capitals (a ++ b) ≡ capitals a ++ capitals b
+capitals_append [] b = refl
+capitals_append (x ∷ a) b = ap (λ rest. capital x ∷ rest) (capitals_append a b)
+
+-- A list between two others and a letter.
+middle : (a b c given : List ℕ) (letter : ℕ) → given ≡ a ++ letter ∷ b ++ c → length c ≡ 6
+    → (length a + 1 ≤ length given - 6)
+      × (take (length given - 6 - (length a + 1)) (drop (length a + 1) given) ≡ b)
+middle a b c given letter whole six =
+    let parts : given ≡ (a ++ [ letter ]) ++ (b ++ c) =
+      whole ∙ ap (λ l. l ++ c) (sym (append_assoc a [ letter ] b)) ∙ append_assoc (a ++ [ letter ]) b c in
+    let start : length (a ++ [ letter ]) ≡ length a + 1 = length-append a [ letter ] in
+    let total : length given ≡ (length a + 1) + (length b + 6) =
+      ap (λ l. length l) parts ∙ length-append (a ++ [ letter ]) (b ++ c)
+      ∙ ap (λ n. n + length (b ++ c)) start ∙ ap (λ n. (length a + 1) + n) (length-append b c ∙ ap (λ n. length b + n) six) in
+    let count : length given - 6 - (length a + 1) ≡ length b = omega only (total) in
+    let behind : drop (length a + 1) given ≡ b ++ c =
+      ap (λ n. drop n given) (sym start) ∙ ap (λ l. drop (length (a ++ [ letter ])) l) parts ∙ drop_left (a ++ [ letter ]) (b ++ c) in
+    (omega only (total), ap (λ n. take n (drop (length a + 1) given)) count ∙ ap (λ l. take (length b) l) behind ∙ take_left b c)
+
+-- The letters between the sign behind the prefix and the six of the checksum.
+pub letters_of : (prefix key given : List ℕ) → IsText prefix key given
+    → (length prefix + 1 ≤ length given - 6)
+      × Spells (to_fives key) (take (length given - 6 - (length prefix + 1)) (drop (length prefix + 1) given))
+letters_of prefix key given (inl is) =
+    let found = middle prefix (map symbol (to_fives key)) (map symbol (checksum prefix (to_fives key))) given 49 is refl in
+    (found.0, inl found.1)
+letters_of prefix key given (inr is) =
+    let fives = map symbol (to_fives key) in
+    let check = map symbol (checksum prefix (to_fives key)) in
+    let whole : given ≡ capitals prefix ++ 49 ∷ capitals fives ++ capitals check =
+      is ∙ capitals_append (prefix ++ 49 ∷ fives) check ∙ ap (λ l. l ++ capitals check) (capitals_append prefix (49 ∷ fives)) in
+    let found = middle (capitals prefix) (capitals fives) (capitals check) given 49 whole refl in
+    let same : length (capitals prefix) ≡ length prefix = length-map prefix capital in
+    (subst (λ (n : ℕ). n + 1 ≤ length given - 6) same found.0,
+     inr (subst (λ (n : ℕ). take (length given - 6 - (n + 1)) (drop (n + 1) given) ≡ capitals fives) same found.1))

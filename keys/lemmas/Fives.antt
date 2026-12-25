@@ -1,0 +1,87 @@
+-- Bytes from groups of five bits.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
+from Rattle.keys.specs use AreBytes, eight_fives, to_fives
+from native.List use length, replicate, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub five_bytes : (fives : List ℕ) → List ℕ
+five_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ u ∷ v ∷ w ∷ _) =
+    [ p * 8 + q / 4, q % 4 * 64 + r * 2 + s / 16, s % 16 * 16 + t / 2, t % 2 * 128 + u * 4 + v / 8, v % 8 * 32 + w ]
+five_bytes _ = []
+
+-- What `to_fives` made these of.
+unfoldable pub to_bytes : (fives : List ℕ) → List ℕ
+to_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ u ∷ v ∷ w ∷ rest) = five_bytes [ p, q, r, s, t, u, v, w ] ++ to_bytes rest
+to_bytes rest = take (length rest * 5 / 8) (five_bytes (rest ++ replicate (8 - length rest) 0))
+
+same_five : (a b c d e : ℕ) → a < 256 → b < 256 → c < 256 → d < 256 → e < 256
+    → five_bytes (eight_fives [ a, b, c, d, e ]) ≡ [ a, b, c, d, e ]
+same_five a b c d e small_a small_b small_c small_d small_e =
+    let is_a : a / 8 * 8 + (a % 8 * 4 + b / 64) / 4 ≡ a = omega in
+    let is_b : (a % 8 * 4 + b / 64) % 4 * 64 + b / 2 % 32 * 2 + (b % 2 * 16 + c / 16) / 16 ≡ b = omega in
+    let is_c : (b % 2 * 16 + c / 16) % 16 * 16 + (c % 16 * 2 + d / 128) / 2 ≡ c = omega in
+    let is_d : (c % 16 * 2 + d / 128) % 2 * 128 + d / 4 % 32 * 4 + (d % 4 * 8 + e / 32) / 8 ≡ d = omega in
+    let is_e : (d % 4 * 8 + e / 32) % 8 * 32 + e % 32 ≡ e = omega in
+    cc only (is_a, is_b, is_c, is_d, is_e)
+
+pub bytes_again : (bytes : List ℕ) → AreBytes bytes → to_bytes (to_fives bytes) ≡ bytes
+unfolding to_bytes to_fives replicate
+bytes_again [] _ = refl
+bytes_again (a ∷ []) all = ap (take 1) (same_five a 0 0 0 0 (all 0 a refl) omega omega omega omega)
+bytes_again (a ∷ b ∷ []) all = ap (take 2) (same_five a b 0 0 0 (all 0 a refl) (all 1 b refl) omega omega omega)
+bytes_again (a ∷ b ∷ c ∷ []) all =
+    ap (take 3) (same_five a b c 0 0 (all 0 a refl) (all 1 b refl) (all 2 c refl) omega omega)
+bytes_again (a ∷ b ∷ c ∷ d ∷ []) all =
+    ap (take 4) (same_five a b c d 0 (all 0 a refl) (all 1 b refl) (all 2 c refl) (all 3 d refl) omega)
+bytes_again (a ∷ b ∷ c ∷ d ∷ e ∷ rest) all =
+    ap (λ five. five ++ to_bytes (to_fives rest))
+      (same_five a b c d e (all 0 a refl) (all 1 b refl) (all 2 c refl) (all 3 d refl) (all 4 e refl))
+    ∙ ap (λ rest. a ∷ b ∷ c ∷ d ∷ e ∷ rest) (bytes_again rest (λ i. all (suc (suc (suc (suc (suc i)))))))
+
+pub last_fives : (rest : List ℕ) → length rest < 5
+    → take ((length rest * 8 + 4) / 5) (eight_fives (rest ++ replicate (5 - length rest) 0)) ≡ to_fives rest
+unfolding to_fives replicate
+last_fives [] _ = refl
+last_fives (a ∷ []) _ = refl
+last_fives (a ∷ b ∷ []) _ = refl
+last_fives (a ∷ b ∷ c ∷ []) _ = refl
+last_fives (a ∷ b ∷ c ∷ d ∷ []) _ = refl
+last_fives (a ∷ b ∷ c ∷ d ∷ e ∷ rest) short = absurd (grind only (short))
+
+pub last_bytes : (rest : List ℕ) → length rest < 8
+    → take (length rest * 5 / 8) (five_bytes (rest ++ replicate (8 - length rest) 0)) ≡ to_bytes rest
+unfolding to_bytes replicate
+last_bytes [] _ = refl
+last_bytes (p ∷ []) _ = refl
+last_bytes (p ∷ q ∷ []) _ = refl
+last_bytes (p ∷ q ∷ r ∷ []) _ = refl
+last_bytes (p ∷ q ∷ r ∷ s ∷ []) _ = refl
+last_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ []) _ = refl
+last_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ u ∷ []) _ = refl
+last_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ u ∷ v ∷ []) _ = refl
+last_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ u ∷ v ∷ w ∷ rest) short = absurd (grind only (short))
+
+pub next_fives : (group rest : List ℕ) → length group ≡ 5 → to_fives (group ++ rest) ≡ eight_fives group ++ to_fives rest
+unfolding to_fives replicate
+next_fives (a ∷ b ∷ c ∷ d ∷ e ∷ []) rest _ = refl
+next_fives [] rest five = absurd (grind only (five))
+next_fives (a ∷ []) rest five = absurd (grind only (five))
+next_fives (a ∷ b ∷ []) rest five = absurd (grind only (five))
+next_fives (a ∷ b ∷ c ∷ []) rest five = absurd (grind only (five))
+next_fives (a ∷ b ∷ c ∷ d ∷ []) rest five = absurd (grind only (five))
+next_fives (a ∷ b ∷ c ∷ d ∷ e ∷ f ∷ more) rest five = absurd (grind only (five))
+
+pub next_bytes : (group rest : List ℕ) → length group ≡ 8 → to_bytes (group ++ rest) ≡ five_bytes group ++ to_bytes rest
+unfolding to_bytes replicate
+next_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ u ∷ v ∷ w ∷ []) rest _ = refl
+next_bytes [] rest eight = absurd (grind only (eight))
+next_bytes (p ∷ []) rest eight = absurd (grind only (eight))
+next_bytes (p ∷ q ∷ []) rest eight = absurd (grind only (eight))
+next_bytes (p ∷ q ∷ r ∷ []) rest eight = absurd (grind only (eight))
+next_bytes (p ∷ q ∷ r ∷ s ∷ []) rest eight = absurd (grind only (eight))
+next_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ []) rest eight = absurd (grind only (eight))
+next_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ u ∷ []) rest eight = absurd (grind only (eight))
+next_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ u ∷ v ∷ []) rest eight = absurd (grind only (eight))
+next_bytes (p ∷ q ∷ r ∷ s ∷ t ∷ u ∷ v ∷ w ∷ x ∷ more) rest eight = absurd (grind only (eight))
