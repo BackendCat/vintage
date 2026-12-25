@@ -18,6 +18,8 @@ from std.Path use ◌≡◌
 
 -- What each function may do besides computing: also to be read and trusted.
 pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
 
 -- ---- Keys
 
@@ -67,6 +69,21 @@ CanSend public own =
 abbrev pub CanReceive : (seed sent : List ℕ) → Type 0
 CanReceive seed sent =
     (dk_accepted ML_KEM_768 (lattice_keys seed).1 ≡ true) × (rfc.x25519 (curve_secret seed) (drop 1088 sent) ≢ replicate 32 0)
+
+-- What the round trip needs of ML-KEM: the owner gets the secret that the sender has. FIPS 203, table 1, gives the odds
+-- that they don't as 1 in 2 ^ 164.8. The check of the key passes for every key that is made as above, but that is not
+-- proved here.
+abbrev pub LatticeAgrees : (seed message : List ℕ) → Type 0
+LatticeAgrees seed message =
+    let keys = lattice_keys seed in
+    let encapsulated = Encaps_internal ML_KEM_768 keys.0 message in
+    (dk_accepted ML_KEM_768 keys.1 ≡ true) × (Decaps_internal ML_KEM_768 keys.1 encapsulated.1 ≡ encapsulated.0)
+
+-- And of the curve.
+abbrev pub CurveAgrees : (seed own : List ℕ) → Type 0
+CurveAgrees seed own =
+    let secret = curve_secret seed in
+    rfc.x25519 own (rfc.x25519 secret rfc.basepoint) ≡ rfc.x25519 secret (rfc.x25519 own rfc.basepoint)
 
 abbrev pub Sends : (public message own : List ℕ) → Option (List ℕ × List ℕ) → Type 0
 Sends public message own none = CanSend public own → ⊥

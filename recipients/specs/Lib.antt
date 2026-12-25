@@ -4,9 +4,10 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌
 from Rattle.aead.specs use seal
 from Rattle.header.specs use AreBytes, to_base64
 from Rattle.header.types use Stanza
+from Rattle.hybrid.specs use CanReceive, CanSend, key, nonce, sent, shared_by_owner, shared_by_sender
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.kdf.specs.Scrypt use scrypt
-from Rattle.recipients.types use Identity, Key, NotOurs, Passphrase, X25519, Unwrapped, Weak
+from Rattle.recipients.types use Hybrid, Identity, Key, NotOurs, Passphrase, X25519, Unwrapped, Weak
 use Rattle.rfc7748.specs.Rfc7748 as rfc
 from native.Bool use ltb
 from native.List use length, replicate
@@ -33,6 +34,11 @@ wrapped key file_key = seal key (replicate 12 0) file_key
 abbrev pub LABEL : List ℕ
 LABEL = [ 97, 103, 101, 45, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 46, 111, 114, 103, 47, 118, 49, 47 ]
 
+-- An argument after the stanza's kind, and nothing else.
+abbrev pub IsOnly : (kind : List ℕ) (count : ℕ) (stanza : Stanza) (argument : List ℕ) → Type 0
+IsOnly kind count stanza argument =
+    (stanza.arguments ≡ [ kind, to_base64 argument ]) × (length argument ≡ count) × AreBytes argument
+
 -- ---- X25519
 
 -- "X25519"
@@ -46,7 +52,7 @@ abbrev pub key_from_shared : (shared share public : List ℕ) → List ℕ
 key_from_shared shared share public = hkdf shared (share ++ public) (LABEL ++ SHARE)
 
 abbrev pub IsShare : (stanza : Stanza) (share : List ℕ) → Type 0
-IsShare stanza share = (stanza.arguments ≡ [ SHARE, to_base64 share ]) × (length share ≡ 32) × AreBytes share
+IsShare = IsOnly SHARE 32
 
 abbrev pub OpensWithSecret : (secret : List ℕ) → Stanza → (file_key : List ℕ) → Type 0
 OpensWithSecret secret stanza file_key =
@@ -71,6 +77,43 @@ abbrev pub WrapsForKey : (public drawn file_key : List ℕ) → Option Stanza �
 WrapsForKey public drawn file_key none = rfc.x25519 drawn public ≡ replicate 32 0
 WrapsForKey public drawn file_key (some stanza) =
     (rfc.x25519 drawn public ≢ replicate 32 0) × (stanza ≡ for_key public drawn file_key)
+
+-- ---- MLKEM768-X25519
+
+-- "mlkem768x25519"
+abbrev pub HYBRID : List ℕ
+HYBRID = [ 109, 108, 107, 101, 109, 55, 54, 56, 120, 50, 53, 53, 49, 57 ]
+
+-- "age-encryption.org/mlkem768x25519"
+abbrev pub INFO : List ℕ
+INFO = [ 97, 103, 101, 45, 101, 110, 99, 114, 121, 112, 116, 105, 111, 110, 46, 111, 114, 103, 47 ] ++ HYBRID
+
+abbrev pub IsSent : (stanza : Stanza) (sent : List ℕ) → Type 0
+IsSent = IsOnly HYBRID 1120
+
+-- The key of the file, sealed under a key and a nonce that seal nothing else.
+abbrev pub wrapped_with : (shared file_key : List ℕ) → List ℕ
+wrapped_with shared file_key = seal (key shared INFO) (nonce shared INFO) file_key
+
+abbrev pub OpensWithHybrid : (seed : List ℕ) → Stanza → (file_key : List ℕ) → Type 0
+OpensWithHybrid seed stanza file_key =
+    (sent : List ℕ) × IsSent stanza sent × (length file_key ≡ 16) × CanReceive seed sent
+    × (stanza.body ≡ wrapped_with (shared_by_owner seed sent) file_key)
+
+abbrev pub IsReceivable : (seed : List ℕ) → Stanza → Type 0
+IsReceivable seed stanza = (sent : List ℕ) → IsSent stanza sent → CanReceive seed sent
+
+-- What is written for the owner of a public key, with two secrets that were drawn for this stanza alone.
+abbrev pub for_hybrid : (public message own file_key : List ℕ) → Stanza
+for_hybrid public message own file_key = record {
+  arguments = [ HYBRID, to_base64 (sent public message own) ];
+  body = wrapped_with (shared_by_sender public message own) file_key;
+}
+
+abbrev pub WrapsForHybrid : (public message own file_key : List ℕ) → Option Stanza → Type 0
+WrapsForHybrid public message own file_key none = CanSend public own → ⊥
+WrapsForHybrid public message own file_key (some stanza) =
+    CanSend public own × (stanza ≡ for_hybrid public message own file_key)
 
 -- ---- A passphrase
 
@@ -105,11 +148,14 @@ for_passphrase passphrase salt work file_key = record {
 -- ---- Identities
 
 abbrev pub Opens : Identity → Stanza → (file_key : List ℕ) → Type 0
+Opens (Hybrid it) = OpensWithHybrid it.seed
 Opens (X25519 it) = OpensWithSecret it.secret
 Opens (Passphrase passphrase) = OpensWithPassphrase passphrase
 
 abbrev pub OpensNone : Identity → List Stanza → Type 0
 OpensNone identity [] = Unit {0}
+OpensNone (Hybrid it) (stanza ∷ rest) =
+    ((file_key : List ℕ) → OpensWithHybrid it.seed stanza file_key → ⊥) × IsReceivable it.seed stanza × OpensNone (Hybrid it) rest
 OpensNone (X25519 it) (stanza ∷ rest) =
     ((file_key : List ℕ) → OpensWithSecret it.secret stanza file_key → ⊥) × IsNotWeak it.secret stanza × OpensNone (X25519 it) rest
 OpensNone (Passphrase passphrase) (stanza ∷ rest) =
@@ -142,6 +188,7 @@ abbrev pub IsAllowed : (IsAlone : Type 0) → Stanza → Type 0
 IsAllowed IsAlone stanza =
     (IsKind SHARE stanza → (share : List ℕ) × IsShare stanza share × (length stanza.body ≡ 32))
     × (IsKind SALT stanza → IsAlone × (salt : List ℕ) × (work : ℕ) × IsSalt stanza salt work × (length stanza.body ≡ 32))
+    × (IsKind HYBRID stanza → (sent : List ℕ) × IsSent stanza sent × (length stanza.body ≡ 32))
 
 abbrev pub AreAllowed : (count : ℕ) → List Stanza → Type 0
 AreAllowed count [] = Unit {0}
@@ -164,6 +211,11 @@ abbrev pub UnwrapsWithSecret : (secret : List ℕ) → Stanza → Unwrapped → 
 UnwrapsWithSecret secret stanza =
     Finds (OpensWithSecret secret stanza)
       (((file_key : List ℕ) → OpensWithSecret secret stanza file_key → ⊥) × IsNotWeak secret stanza)
+
+abbrev pub UnwrapsWithHybrid : (seed : List ℕ) → Stanza → Unwrapped → Type 0
+UnwrapsWithHybrid seed stanza =
+    Finds (OpensWithHybrid seed stanza)
+      (((file_key : List ℕ) → OpensWithHybrid seed stanza file_key → ⊥) × IsReceivable seed stanza)
 
 abbrev pub UnwrapsWithPassphrase : (passphrase : List ℕ) → Stanza → Unwrapped → Type 0
 UnwrapsWithPassphrase passphrase stanza =

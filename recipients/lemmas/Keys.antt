@@ -6,10 +6,11 @@ from Rattle.aead.specs.Lemmas.Opening use one_text
 from Rattle.header.specs use to_base64
 from Rattle.header.specs.Lemmas.Spelling use same_base64
 from Rattle.header.types use Stanza
+from Rattle.hybrid.specs use key, nonce, shared_by_owner
 from Rattle.recipients.specs use
-    AreAllowed, Finds, IsAllowed, IsKeyFor, IsKeyOf, IsSalt, IsShare, IsWithin, NoneOpens, Opens, OpensNone, OpensWithPassphrase,
-    OpensWithSecret, decimal, key_from_shared, public_key, stretched, wrapped
-from Rattle.recipients.types use Identity, Key, NotOurs, Passphrase, Unwrapped, Weak, X25519
+    AreAllowed, Finds, HYBRID, INFO, IsAllowed, IsKeyFor, IsKeyOf, IsOnly, IsSalt, IsWithin, NoneOpens, Opens, OpensNone, OpensWithPassphrase,
+    OpensWithSecret, SHARE, decimal, key_from_shared, public_key, stretched, wrapped, wrapped_with
+from Rattle.recipients.types use Hybrid, Identity, Key, NotOurs, Passphrase, Unwrapped, Weak, X25519
 use Rattle.rfc7748.specs.Rfc7748 as rfc
 from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -20,11 +21,13 @@ from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 none_of_more : (identity : Identity) (stanza : Stanza) (rest : List Stanza) → OpensNone identity (stanza ∷ rest)
     → OpensNone identity [ stanza ] × OpensNone identity rest
+none_of_more (Hybrid _) stanza rest none = ((none.0, none.1, tt), none.2)
 none_of_more (X25519 _) stanza rest none = ((none.0, none.1, tt), none.2)
 none_of_more (Passphrase _) stanza rest none = ((none.0, tt), none.1)
 
 none_of_all : (identity : Identity) (stanza : Stanza) (rest : List Stanza) → OpensNone identity [ stanza ] → OpensNone identity rest
     → OpensNone identity (stanza ∷ rest)
+none_of_all (Hybrid _) stanza rest one others = (one.0, one.1, others)
 none_of_all (X25519 _) stanza rest one others = (one.0, one.1, others)
 none_of_all (Passphrase _) stanza rest one others = (one.0, others)
 
@@ -48,13 +51,16 @@ found_later identity stanza rest Weak none is =
      λ key key_is. elim key_is [ inl opens ↦ no_key identity none key opens | inr later ↦ is.1 key later.1 ])
   where
     no_key : (identity : Identity) → OpensNone identity [ stanza ] → (key : List ℕ) → Opens identity stanza key → ⊥
+    no_key (Hybrid _) none key opens = none.0 key opens
     no_key (X25519 _) none key opens = none.0 key opens
     no_key (Passphrase _) none key opens = none.0 key opens
 
 no_key_of : (identity : Identity) (stanzas : List Stanza) → OpensNone identity stanzas → (key : List ℕ) → IsKeyOf identity stanzas key → ⊥
 no_key_of identity [] _ key is = is
+no_key_of (Hybrid _) (stanza ∷ rest) none key (inl opens) = none.0 key opens
 no_key_of (X25519 _) (stanza ∷ rest) none key (inl opens) = none.0 key opens
 no_key_of (Passphrase _) (stanza ∷ rest) none key (inl opens) = none.0 key opens
+no_key_of (Hybrid it) (stanza ∷ rest) none key (inr later) = no_key_of (Hybrid it) rest none.2 key later.1
 no_key_of (X25519 it) (stanza ∷ rest) none key (inr later) = no_key_of (X25519 it) rest none.2 key later.1
 no_key_of (Passphrase it) (stanza ∷ rest) none key (inr later) = no_key_of (Passphrase it) rest none.1 key later.1
 
@@ -78,8 +84,9 @@ found_by_other identity rest stanzas Weak none is =
 
 -- ---- One key
 
-pub one_share : (stanza : Stanza) (a b : List ℕ) → IsShare stanza a → IsShare stanza b → a ≡ b
-one_share stanza a b is_a is_b = same_base64 a b is_a.2 is_b.2 (cc only (sym is_a.0 ∙ is_b.0))
+pub one_only : (kind : List ℕ) (count : ℕ) (stanza : Stanza) (a b : List ℕ)
+    → IsOnly kind count stanza a → IsOnly kind count stanza b → a ≡ b
+one_only kind count stanza a b is_a is_b = same_base64 a b is_a.2 is_b.2 (cc only (sym is_a.0 ∙ is_b.0))
 
 pub same_decimal : (a b : ℕ) → a < 64 → b < 64 → decimal a ≡ decimal b → a ≡ b
 same_decimal a b small_a small_b same = grind
@@ -91,8 +98,13 @@ one_salt stanza a b work_a work_b is_a is_b =
     (same_base64 a b is_a.2 is_b.2 (cc only same), same_decimal work_a work_b is_a.4 is_b.4 (cc only same))
 
 one_for_identity : (identity : Identity) (stanza : Stanza) (a b : List ℕ) → Opens identity stanza a → Opens identity stanza b → a ≡ b
+one_for_identity (Hybrid it) stanza a b (sent_a, is_a, _, _, body_a) (sent_b, is_b, _, _, body_b) =
+    let same = one_only HYBRID 1120 stanza sent_a sent_b is_a is_b in
+    let shared = shared_by_owner it.seed sent_b in
+    one_text (key shared INFO) (nonce shared INFO) a b
+      (ap (λ s. wrapped_with (shared_by_owner it.seed s) a) (sym same) ∙ sym body_a ∙ body_b)
 one_for_identity (X25519 it) stanza a b (share_a, is_a, _, _, body_a) (share_b, is_b, _, _, body_b) =
-    let share = one_share stanza share_a share_b is_a is_b in
+    let share = one_only SHARE 32 stanza share_a share_b is_a is_b in
     one_text (key_from_shared (rfc.x25519 it.secret share_b) share_b (public_key it.secret)) _ a b
       (ap (λ s. wrapped (key_from_shared (rfc.x25519 it.secret s) s (public_key it.secret)) a) (sym share) ∙ sym body_a ∙ body_b)
 one_for_identity (Passphrase it) stanza a b (salt_a, work_a, is_a, _, body_a) (salt_b, work_b, is_b, _, body_b) =

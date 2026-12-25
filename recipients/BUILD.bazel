@@ -6,6 +6,8 @@ rattle_library(
     name = "recipients",
     deps = [
         "//header",
+        "//hybrid",
+        "//third_party/rattle-mlkem/fips203",
         "//sealing/aead",
         "@passhash//hashing/kdf",
         "@ratchet//curve/third_party/rattle-x25519/rfc7748",

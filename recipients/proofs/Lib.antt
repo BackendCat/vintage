@@ -1,24 +1,29 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aead.specs use seal
 from Rattle.aead.specs.Lemmas.Opening use length-seal
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.header.specs use to_base64
 from Rattle.header.types use Stanza
+from Rattle.hybrid.specs use Sends, sent, shared_by_sender
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.kdf.specs.Scrypt use scrypt
 from Rattle.recipients.crate.needs use
-    file_key-loop-identity-preserved-goal, hkdf-hkdf-returns-goal, is_allowed-returns-goal, passphrase-salt_of-returns-goal,
+    file_key-loop-identity-preserved-goal, hkdf-hkdf-returns-goal, hybrid_key-wrap_for_hybrid_key-returns-goal,
+    is_allowed-returns-goal, passphrase-salt_of-returns-goal,
     passphrase-stretched-returns-goal, passphrase-stretched-scrypt-requires-clause-memory-goal,
     passphrase-stretched-scrypt-requires-clause-power-goal, passphrase-stretched-scrypt-requires-clause-valid-goal,
     passphrase-unwrap-returns-else-salt_of-goal, passphrase-unwrap-returns-goal,
-    unwrap_body-returns-goal, unwrap_body-returns-in_err-text-goal, unwrap_body-returns-then-len-ne16-goal, work_beyond-loop-stanza-preserved-goal,
+    unwrap_body-returns-goal, unwrap_body-returns-in_err-text-goal, unwrap_body-returns-then-len-ne16-goal, secret-impl-Secret-unwrap-returns-goal,
+    work_beyond-loop-stanza-preserved-goal,
     wrap-returns-goal
 from Rattle.recipients.specs use
-    Finds, IsKeyFor, IsKeyOf, IsKind, IsSalt, IsShare, IsWithin, LABEL, NoneOpens, OpensNone, OpensWithPassphrase, SALT, SHARE,
-    UnwrapsWithPassphrase, decimal, hkdf, stretched, wrapped
-from Rattle.recipients.specs.Lemmas.Keys use found_by_other, one_salt
+    Finds, HYBRID, IsKeyFor, IsKeyOf, IsKind, IsSalt, IsShare, IsWithin, LABEL, NoneOpens, OpensNone, OpensWithPassphrase, SALT, SHARE,
+    UnwrapsWithPassphrase, UnwrapsWithSecret, decimal, hkdf, key_from_shared, public_key, stretched, wrapped, wrapped_with
+from Rattle.recipients.specs.Lemmas.Keys use found_by_other, one_only, one_salt
+use Rattle.rfc7748.specs.Rfc7748 as rfc
 from Rattle.recipients.types use NotOurs, passphrase-Salt as Salt
 from RattleGenerated.Prelude use Err, None, Ok, Some
 from native.Bits use two-pow-le-two-pow
@@ -154,6 +159,7 @@ passphrase-unwrap-returns-else-salt_of known = λ key opens.
     cc only (known.in-None.is, (known.salt_of-salt.ensures.value salt).1 opens.2)
 
 pub passphrase-unwrap-returns {𝓁} : passphrase-unwrap-returns-goal {𝓁}
+unfolding replicate
 passphrase-unwrap-returns known =
     let passphrase = known.args.passphrase.now in
     let stanza = known.args.stanza.now in
@@ -213,12 +219,13 @@ is_allowed-returns known =
     elim known.if-eq.branch [
       | inl way ↦
         let is_share : kind ≡ SHARE = grind only (way.if-eq.is, known.eq.ensures.value, known.as_slice.ensures.value) in
-        let no_salt : IsKind SALT stanza → ⊥ = λ is. cc only (is_share, (is_kind SALT).0 is) in
+        let no_other : (other : List ℕ) → other ≢ SHARE → IsKind other stanza → ⊥ = λ other apart is. apart (sym ((is_kind other).0 is) ∙ is_share) in
         ((λ allowed. elim way.after-if-is_some.branch [
             | inl fine ↦
               let share = given way.share_of.result (sym way.is_some.ensures.value ∙ fine.if-is_some.is) in
               ((λ _. (share.0, (way.share_of.ensures.value share.0).0 share.1, sym fine.len.ensures.value ∙ fine.if-len-eq32.is)),
-               λ salt. absurd (no_salt salt))
+               (λ salt. absurd (no_other SALT (λ same. cc only same) salt)),
+               λ sent. absurd (no_other HYBRID (λ same. cc only same) sent))
             | inr bad ↦ absurd (cc only (allowed, way.value-is, bad.value-is)) ]),
          λ allowed.
           let shape = allowed.0 ((is_kind SHARE).1 is_share) in
@@ -238,8 +245,9 @@ is_allowed-returns known =
                 | inl fine ↦
                   let salt = given fine.salt_of.result (sym fine.is_some-then-is_alone.ensures.value ∙ fine.if-is_some-then-is_alone.is) in
                   ((λ share. absurd (no_share share)),
-                   λ _. (fine.if-is_alone.is, salt.0.bytes, salt.0.work, (fine.salt_of.ensures.value salt.0).0 salt.1,
-                     sym fine.len-then-is_some.ensures.value ∙ fine.if-len-eq32-then-is_some.is))
+                   (λ _. (fine.if-is_alone.is, salt.0.bytes, salt.0.work, (fine.salt_of.ensures.value salt.0).0 salt.1,
+                     sym fine.len-then-is_some.ensures.value ∙ fine.if-len-eq32-then-is_some.is)),
+                   λ sent. absurd (cc only (is_salt, (is_kind HYBRID).0 sent)))
                 | inr bad ↦ absurd (cc only (allowed, way.value-is, way'.value-is, bad.value-is)) ]),
              λ allowed.
               let shape = allowed.1 ((is_kind SALT).1 is_salt) in
@@ -256,4 +264,80 @@ is_allowed-returns known =
           | inr way' ↦
             let no_salt : IsKind SALT stanza → ⊥ = λ is.
               grind only ((is_kind SALT).0 is, way'.if-eq-else-eq.is, way.eq-else-eq.ensures.value, way.as_slice-else-eq.ensures.value) in
-            ((λ _. ((λ share. absurd (no_share share)), λ salt. absurd (no_salt salt))), λ _. way.value-is ∙ way'.value-is) ] ]
+            let no_salt : IsKind SALT stanza → ⊥ = λ is.
+              grind only ((is_kind SALT).0 is, way'.if-eq-else-eq.is, way.eq-else-eq.ensures.value, way.as_slice-else-eq.ensures.value) in
+            elim way'.if-eq-else-eq-2.branch [
+              | inl hybrid ↦
+                let is_hybrid : kind ≡ HYBRID =
+                  grind only (hybrid.if-eq-else-eq-2.is, way'.eq-else-eq-2.ensures.value, way'.as_slice-else-eq-2.ensures.value) in
+                ((λ allowed. elim hybrid.after-if-is_some-then-eq.branch [
+                    | inl fine ↦
+                      let sent = given hybrid.sent_of.result (sym hybrid.is_some-then-eq.ensures.value ∙ fine.if-is_some-then-eq.is) in
+                      ((λ share. absurd (no_share share)),
+                       (λ salt. absurd (no_salt salt)),
+                       λ _. (sent.0, (hybrid.sent_of.ensures.value sent.0).0 sent.1,
+                         sym fine.len-then-is_some-2.ensures.value ∙ fine.if-len-eq32-then-is_some-2.is))
+                    | inr bad ↦ absurd (cc only (allowed, way.value-is, way'.value-is, hybrid.value-is, bad.value-is)) ]),
+                 λ allowed.
+                  let shape = allowed.2 ((is_kind HYBRID).1 is_hybrid) in
+                  let read = (hybrid.sent_of.ensures.value shape.0).1 shape.1 in
+                  elim hybrid.after-if-is_some-then-eq.branch [
+                    | inl fine ↦ way.value-is ∙ way'.value-is ∙ hybrid.value-is ∙ fine.value-is
+                    | inr bad ↦ elim bad.not-then-is_some-then-eq.branch [
+                        | inl none ↦ absurd (grind_qf only (none.if-is_some-then-eq.is, hybrid.is_some-then-eq.ensures.value, read))
+                        | inr long ↦ absurd (long.if-len-eq32-then-is_some-2.is (long.len-then-is_some-2.ensures.value ∙ shape.2)) ] ])
+              | inr other ↦
+                let no_hybrid : IsKind HYBRID stanza → ⊥ = λ is.
+                  grind only ((is_kind HYBRID).0 is, other.if-eq-else-eq-2.is, way'.eq-else-eq-2.ensures.value,
+                    way'.as_slice-else-eq-2.ensures.value) in
+                ((λ _. ((λ share. absurd (no_share share)), (λ salt. absurd (no_salt salt)), λ sent. absurd (no_hybrid sent))),
+                 λ _. way.value-is ∙ way'.value-is ∙ other.value-is) ] ] ]
+
+pub secret-impl-Secret-unwrap-returns {𝓁} : secret-impl-Secret-unwrap-returns-goal {𝓁}
+unfolding replicate
+secret-impl-Secret-unwrap-returns known =
+    let secret = known.args.self.now.secret in
+    let stanza = known.args.stanza.now in
+    let share = known.in-Some.field-0 in
+    let is = (known.share_of-share.ensures.value share).0 known.in-Some.is in
+    let body : known.deref.result.now ≡ stanza.body = grind only (known.deref.ensures.value) in
+    let strong : rfc.x25519 secret share ≢ replicate 32 0 = λ zero.
+      cc only (known.if-not-ecdh.is, known.ecdh.ensures.zero.1 (known.ecdh.ensures.as_written ∙ zero)) in
+    let wrapping : known.wrapping_key.result ≡ key_from_shared (rfc.x25519 secret share) share (public_key secret) =
+      known.wrapping_key.ensures.value
+      ∙ (λ i. key_from_shared (known.ecdh.ensures.as_written i) share (known.ranges.self-invariant.pair i)) in
+    elim known.match-unwrap_body.branch [
+      | inl way ↦
+        let key = way.in-Some-unwrap_body.field-0 in
+        let opened = (known.unwrap_body.ensures.value key).0 way.in-Some-unwrap_body.is in
+        subst (UnwrapsWithSecret secret stanza) (sym way.value-is)
+          (share, is, opened.0, strong, sym body ∙ opened.1 ∙ ap (λ k. wrapped k key) wrapping)
+      | inr way ↦
+        subst (UnwrapsWithSecret secret stanza) (sym way.value-is)
+          ((λ key opens.
+             let same : opens.0 ≡ share = one_only SHARE 32 stanza opens.0 share opens.1 is in
+             let sealed : known.deref.result.now ≡ wrapped known.wrapping_key.result key =
+               body ∙ opens.4 ∙ ap (λ s. wrapped (key_from_shared (rfc.x25519 secret s) s (public_key secret)) key) same
+               ∙ ap (λ k. wrapped k key) (sym wrapping) in
+             cc only (way.in-None-unwrap_body.is, (known.unwrap_body.ensures.value key).1 (opens.2, sealed))),
+           λ other other_is. subst (λ s. rfc.x25519 secret s ≢ replicate 32 0) (one_only SHARE 32 stanza share other is other_is) strong) ]
+
+pub hybrid_key-wrap_for_hybrid_key-returns {𝓁} : hybrid_key-wrap_for_hybrid_key-returns-goal {𝓁}
+hybrid_key-wrap_for_hybrid_key-returns known =
+    let public = known.args.public.now in
+    let message = known.args.message.now in
+    let own = known.args.own.now in
+    let made = known.in_ok-sent.field-0 in
+    let sends : Sends public message own (Some made) = subst (Sends public message own) known.in_ok-sent.is known.send-sent.ensures.value in
+    let kind : known.to_vec.result ≡ HYBRID = grind only (known.to_vec.ensures.value) in
+    let text : known.to_vec-2.result ≡ to_base64 (sent public message own) =
+      grind only (with_lists, known.to_vec-2.ensures.value, known.as_bytes.ensures.same) ∙ known.to_base64.ensures.value ∙ ap to_base64 sends.1 in
+    let arguments : known.borrow-push-2.new ≡ [ HYBRID, to_base64 (sent public message own) ] =
+      known.push-2.ensures.value
+      ∙ (λ i. (known.push.ensures.value ∙ ap (λ l. l ++ [ known.to_vec.result ]) known.with_capacity-arguments.ensures.value) i ++ [ text i ])
+      ∙ ap (λ k. [ k, to_base64 (sent public message own) ]) kind in
+    let body : known.seal.result ≡ wrapped_with (shared_by_sender public message own) known.args.file_key.now =
+      known.seal.ensures.value
+      ∙ (λ i. seal (known.key_and_nonce-key.ensures.value.0 i) (known.key_and_nonce-key.ensures.value.1 i) known.args.file_key.now)
+      ∙ ap (λ s. wrapped_with s known.args.file_key.now) sends.2 in
+    (sends.0, λ i. record { arguments = arguments i; body = body i })

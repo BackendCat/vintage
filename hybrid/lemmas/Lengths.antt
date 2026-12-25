@@ -1,0 +1,140 @@
+-- How long the parts of a key and of a sent text are, and that they are bytes.
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.fips202.specs.Fips202 use of_fn, sha3_512
+from Rattle.fips203.specs.Fips203 use
+    BitsToBytes, BitsToBytes_i, ByteEncode, ByteEncode_i, ByteEncode_j, Encaps_internal, G, KeyGen_internal, K_PKE_Encrypt,
+    K_PKE_KeyGen, ML_KEM_768, bits_value, concat, m, poly_Compress, slice, vec_ByteEncode, vec_Compress
+from Rattle.hybrid.specs use lattice_keys, public_key, sent
+from Rattle.matrix_encoding.specs use AreBytes
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, output-length, output-sha3_512
+from native.Bits use bit_and-le_right
+from native.List use drop, get_elem?, get_or, length, length-append, length-map, length-take_of_le, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Points of the curve
+
+length_mapped : (f : ℕ → ℕ) (l : List ℕ) → length (map f l) ≡ length l
+length_mapped f [] = refl
+length_mapped f (x ∷ l) = omega (length_mapped f l)
+
+bytes_mapped : (f : ℕ → ℕ) → ((i : ℕ) → f i < 256) → (l : List ℕ) → AreBytes (map f l)
+bytes_mapped f small [] i byte found = absurd (cc only found)
+bytes_mapped f small (x ∷ l) zero byte found = subst (λ b. b < 256) (cc only found) (small x)
+bytes_mapped f small (x ∷ l) (suc i) byte found = bytes_mapped f small l i byte found
+
+encoded : (n : ℕ) → (length (rfc.encodeUCoordinate n) ≡ 32) × AreBytes (rfc.encodeUCoordinate n)
+encoded n =
+    let byte = λ (i : ℕ). bit_and (n % rfc.prime / 2 ^ (8 * i)) 255 in
+    (length_mapped byte (rfc.range_from 0 32), bytes_mapped byte (λ i. omega (bit_and-le_right (n % rfc.prime / 2 ^ (8 * i)) 255)) (rfc.range_from 0 32))
+
+-- What the ladder ends with, before it is encoded.
+last_number : (secret point : List ℕ) → (n : ℕ) × (rfc.x25519 secret point ≡ rfc.encodeUCoordinate n)
+unfolding rfc.x25519
+last_number secret point =
+    let k = rfc.decodeScalar25519 secret in
+    let x_1 = rfc.decodeUCoordinate point % rfc.prime in
+    let s = rfc.rfc_loop k x_1 255 (rfc.one_elem, rfc.zero_elem, x_1, rfc.one_elem, 0) in
+    let xs = rfc.cswap s.4 s.0 s.2 in
+    let zs = rfc.cswap s.4 s.1 s.3 in
+    (rfc.fmul xs.0 (rfc.fpow zs.0 (rfc.prime - 2)), refl)
+
+pub length-x25519 : (secret point : List ℕ) → length (rfc.x25519 secret point) ≡ 32
+length-x25519 secret point = let last = last_number secret point in ap length last.1 ∙ (encoded last.0).0
+
+pub bytes-x25519 : (secret point : List ℕ) → AreBytes (rfc.x25519 secret point)
+bytes-x25519 secret point = let last = last_number secret point in subst AreBytes (sym last.1) (encoded last.0).1
+
+-- ---- Encoded polynomials
+
+length_digits : (n a : ℕ) → length (ByteEncode_j n a) ≡ n
+length_digits zero a = refl
+length_digits (suc n) a = omega (length_digits n ((a - a % 2) / 2))
+
+length_bits : (n d i : ℕ) (f : List ℕ) → length (ByteEncode_i n d i f) ≡ n * d
+length_bits zero d i f = omega
+length_bits (suc n) d i f =
+    length-append (ByteEncode_j d (get_or f i 0 % m d)) (ByteEncode_i n d (suc i) f)
+    ∙ omega (length_digits d (get_or f i 0 % m d), length_bits n d (suc i) f)
+
+length_packed : (n : ℕ) (bits : List Bool) → length (BitsToBytes_i n bits) ≡ n
+length_packed zero bits = refl
+length_packed (suc n) bits = omega (length_packed n (drop 8 bits))
+
+value_small : (n i : ℕ) (bits : List Bool) → bits_value n i bits < 2 ^ n
+value_small zero i bits = omega
+value_small (suc n) i bits = grind (value_small n (suc i) bits)
+
+bytes_packed : (n : ℕ) (bits : List Bool) → AreBytes (BitsToBytes_i n bits)
+bytes_packed zero bits i byte found = absurd (cc only found)
+bytes_packed (suc n) bits zero byte found = subst (λ b. b < 256) (cc only found) (value_small 8 0 bits)
+bytes_packed (suc n) bits (suc i) byte found = bytes_packed n (drop 8 bits) i byte found
+
+length_encoded : (d : ℕ) (f : List ℕ) → length (ByteEncode d f) ≡ 32 * d
+unfolding ByteEncode BitsToBytes
+length_encoded d f =
+    let bits = ByteEncode_i 256 d 0 f in
+    length_packed (length bits / 8) bits ∙ omega (length_bits 256 d 0 f)
+
+bytes_encoded : (d : ℕ) (f : List ℕ) → AreBytes (ByteEncode d f)
+unfolding ByteEncode BitsToBytes
+bytes_encoded d f = let bits = ByteEncode_i 256 d 0 f in bytes_packed (length bits / 8) bits
+
+pub bytes_joined : (l r : List ℕ) → AreBytes l → AreBytes r → AreBytes (l ++ r)
+bytes_joined [] r _ right i byte found = right i byte found
+bytes_joined (x ∷ l) r left right zero byte found = left zero byte found
+bytes_joined (x ∷ l) r left right (suc i) byte found = bytes_joined l r (λ j. left (suc j)) right i byte found
+
+length_vector : (d : ℕ) (v : List (List ℕ)) → length (vec_ByteEncode d v) ≡ length v * (32 * d)
+length_vector d [] = omega
+length_vector d (f ∷ v) =
+    length-append (ByteEncode d f) (vec_ByteEncode d v) ∙ grind only (length_encoded d f, length_vector d v)
+
+bytes_vector : (d : ℕ) (v : List (List ℕ)) → AreBytes (vec_ByteEncode d v)
+bytes_vector d [] i byte found = absurd (cc only found)
+bytes_vector d (f ∷ v) i byte found =
+    bytes_joined (ByteEncode d f) (vec_ByteEncode d v) (bytes_encoded d f) (bytes_vector d v) i byte found
+
+-- ---- ML-KEM
+
+pub length-to_lattice : (public message : List ℕ) → length (Encaps_internal ML_KEM_768 public message).1 ≡ 1088
+unfolding Encaps_internal K_PKE_Encrypt
+length-to_lattice public message = parts _ _ _ _
+  where
+    parts : (a b c v : List ℕ) → length (vec_ByteEncode 10 [ a, b, c ] ++ ByteEncode 4 v) ≡ 1088
+    parts a b c v =
+        length-append (vec_ByteEncode 10 [ a, b, c ]) (ByteEncode 4 v) ∙ omega (length_vector 10 [ a, b, c ], length_encoded 4 v)
+
+pub bytes-to_lattice : (public message : List ℕ) → AreBytes (Encaps_internal ML_KEM_768 public message).1
+unfolding Encaps_internal K_PKE_Encrypt
+bytes-to_lattice public message = parts _ _ _ _
+  where
+    parts : (a b c v : List ℕ) → AreBytes (vec_ByteEncode 10 [ a, b, c ] ++ ByteEncode 4 v)
+    parts a b c v =
+        bytes_joined (vec_ByteEncode 10 [ a, b, c ]) (ByteEncode 4 v) (bytes_vector 10 [ a, b, c ]) (bytes_encoded 4 v)
+
+pub length-lattice_public : (d z : List ℕ) → length (KeyGen_internal ML_KEM_768 d z).0 ≡ 1184
+unfolding KeyGen_internal K_PKE_KeyGen G
+length-lattice_public d z =
+    parts _ _ _ (sha3_512 (d ++ [ 3 ]))
+      (sym (ap length (output-sha3_512 (d ++ [ 3 ]))) ∙ output-length 72 6 (d ++ [ 3 ]) 64 omega omega refl)
+  where
+    parts : (a b c hash : List ℕ) → length hash ≡ 64 → length (vec_ByteEncode 12 [ a, b, c ] ++ slice hash 0 32) ≡ 1184
+    parts a b c hash full =
+        length-append (vec_ByteEncode 12 [ a, b, c ]) (slice hash 0 32)
+        ∙ omega (length_vector 12 [ a, b, c ], length-take_of_le 32 hash (omega full))
+
+-- ---- Both together
+
+pub length-sent : (public message own : List ℕ) → length (sent public message own) ≡ 1120
+length-sent public message own =
+    length-append (Encaps_internal ML_KEM_768 (take 1184 public) message).1 (rfc.x25519 own rfc.basepoint)
+    ∙ omega only (length-to_lattice (take 1184 public) message, length-x25519 own rfc.basepoint)
+
+pub bytes-sent : (public message own : List ℕ) → AreBytes (sent public message own)
+bytes-sent public message own =
+    bytes_joined (Encaps_internal ML_KEM_768 (take 1184 public) message).1 (rfc.x25519 own rfc.basepoint)
+      (bytes-to_lattice (take 1184 public) message) (bytes-x25519 own rfc.basepoint)

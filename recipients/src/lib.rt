@@ -4,18 +4,22 @@
 #![total]
 
 mod hkdf;
+mod hybrid_key;
 mod passphrase;
 mod secret;
 
-use header::Stanza;
+use header::{Stanza, from_base64};
 
 pub use hkdf::hkdf;
+pub use hybrid::Secret as HybridSecret;
+pub use hybrid_key::wrap_for_hybrid_key;
 pub use passphrase::{HIGHEST_WORK, wrap_with_passphrase};
 pub use secret::{Secret, wrap_for_key};
 
 /// What opens a file.
 #[derive(Drop)]
 pub enum Identity {
+    Hybrid(HybridSecret),
     X25519(Secret),
     Passphrase(Vec<u8>),
 }
@@ -65,6 +69,7 @@ fn unwrap(identity: &Identity, stanza: &Stanza) -> Unwrapped
     }
 {
     match identity {
+        Identity::Hybrid(secret) => hybrid_key::unwrap(secret, stanza),
         Identity::X25519(secret) => secret.unwrap(stanza),
         Identity::Passphrase(passphrase) => passphrase::unwrap(passphrase, stanza),
     }
@@ -103,10 +108,14 @@ fn is_allowed(stanza: &Stanza, is_alone: bool) -> bool
         secret::share_of(stanza).is_some() && stanza.body.len() == 32
     } else if kind.as_slice() == b"scrypt" {
         is_alone && passphrase::salt_of(stanza).is_some() && stanza.body.len() == 32
+    } else if kind.as_slice() == b"mlkem768x25519" {
+        hybrid_key::sent_of(stanza).is_some() && stanza.body.len() == 32
     } else {
         true
     }
 }
+
+ghost { from Rattle.aead.specs use seal };
 
 const NO_NONCE: [u8; 12] = [0; 12];
 
@@ -117,14 +126,31 @@ fn wrap(key: &[u8; 32], file_key: &[u8; 16]) -> Vec<u8>
     aead::seal(key, &NO_NONCE, file_key)
 }
 
-fn unwrap_body(key: &[u8; 32], body: &[u8]) -> Option<[u8; 16]>
-    ensures { (file_key : _) → (result ≡ Some file_key) ↔ ((length file_key ≡ 16) × (body.now ≡ specs.wrapped key.now file_key)) }
+fn unwrap_body(key: &[u8; 32], nonce: &[u8; 12], body: &[u8]) -> Option<[u8; 16]>
+    ensures { (file_key : _) → (result ≡ Some file_key) ↔ ((length file_key ≡ 16) × (body.now ≡ seal key.now nonce.now file_key)) }
 {
-    let text = aead::open(key, &NO_NONCE, body)?;
+    let text = aead::open(key, nonce, body)?;
     let mut file_key = [0; 16];
     if text.len() != 16 {
         return None;
     }
     file_key.copy_from_slice(&text);
     Some(file_key)
+}
+
+/// What stands behind `kind`, if it is the only argument and has the right length.
+fn only_argument<const LENGTH: usize>(stanza: &Stanza, kind: &[u8]) -> Option<[u8; LENGTH]>
+    ensures { (argument : _) → (result ≡ Some argument) ↔ specs.IsOnly kind.now LENGTH stanza.now argument }
+{
+    let [first, symbols] = stanza.arguments.as_slice() else { return None };
+    if first.as_slice() != kind {
+        return None;
+    }
+    let bytes = from_base64(symbols)?;
+    if bytes.len() != LENGTH {
+        return None;
+    }
+    let mut argument = [0; LENGTH];
+    argument.copy_from_slice(&bytes);
+    Some(argument)
 }

@@ -1,0 +1,38 @@
+//! A file's key for the owner of an MLKEM768-X25519 key.
+
+use super::{HybridSecret, Unwrapped, only_argument, unwrap_body};
+use header::Stanza;
+use hybrid::{PUBLIC, SENT, key_and_nonce, send};
+use matrix_encoding::to_base64;
+
+const INFO: [u8; 33] = *b"age-encryption.org/mlkem768x25519";
+
+pub(crate) fn unwrap(secret: &HybridSecret, stanza: &Stanza) -> Unwrapped
+    ensures { specs.UnwrapsWithHybrid secret.now.seed stanza.now result }
+{
+    let Some(sent) = sent_of(stanza) else { return Unwrapped::NotOurs };
+    let Some(shared) = secret.receive(&sent) else { return Unwrapped::Weak };
+    let (key, nonce) = key_and_nonce(&shared, &INFO);
+    match unwrap_body(&key, &nonce, &stanza.body) {
+        Some(file_key) => Unwrapped::Key(file_key),
+        None => Unwrapped::NotOurs,
+    }
+}
+
+/// `message` and `own` are drawn for this stanza alone. `None` if this is no proper public key.
+pub fn wrap_for_hybrid_key(public: &[u8; PUBLIC], message: &[u8; 32], own: &[u8; 32], file_key: &[u8; 16]) -> Option<Stanza>
+    ensures { specs.WrapsForHybrid public.now message.now own.now file_key.now result }
+{
+    let (sent, shared) = send(public, message, own)?;
+    let (key, nonce) = key_and_nonce(&shared, &INFO);
+    let mut arguments = Vec::with_capacity(2);
+    arguments.push(b"mlkem768x25519".to_vec());
+    arguments.push(to_base64(&sent).as_bytes().to_vec());
+    Some(Stanza { arguments, body: aead::seal(&key, &nonce, file_key) })
+}
+
+pub(crate) fn sent_of(stanza: &Stanza) -> Option<[u8; SENT]>
+    ensures { (sent : _) → (result ≡ Some sent) ↔ specs.IsSent stanza.now sent }
+{
+    only_argument(stanza, b"mlkem768x25519")
+}

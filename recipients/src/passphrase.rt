@@ -1,6 +1,6 @@
 //! A file's key for whoever knows the passphrase.
 
-use super::{Unwrapped, unwrap_body, wrap};
+use super::{NO_NONCE, Unwrapped, unwrap_body, wrap};
 use header::{Stanza, from_base64};
 use kdf::scrypt;
 use matrix_encoding::to_base64;
@@ -32,7 +32,7 @@ pub(crate) fn unwrap(passphrase: &[u8], stanza: &Stanza) -> Unwrapped
     ensures { specs.UnwrapsWithPassphrase passphrase.now stanza.now result }
 {
     let Some(salt) = salt_of(stanza) else { return Unwrapped::NotOurs };
-    match unwrap_body(&stretched(passphrase, &salt), &stanza.body) {
+    match unwrap_body(&stretched(passphrase, &salt), &NO_NONCE, &stanza.body) {
         Some(key) => Unwrapped::Key(key),
         None => Unwrapped::NotOurs,
     }

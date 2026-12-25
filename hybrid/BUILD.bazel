@@ -12,6 +12,7 @@ rattle_library(
         "@passhash//hashing/kdf",
         "@ratchet//curve/third_party/rattle-x25519/rfc7748",
         "@ratchet//curve/third_party/rattle-x25519/x25519",
+        "@ratchet//matrix_encoding",
         "@rattle//library/std",
     ],
 )
