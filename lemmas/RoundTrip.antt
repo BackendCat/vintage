@@ -1,0 +1,128 @@
+-- What was encrypted is what comes out, and nothing else.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aead.specs.Lemmas.Opening use length-seal
+from Rattle.header.specs use AreBytes, IsHeader, whole
+from Rattle.header.specs.Lemmas.One use one_header
+from Rattle.header.types use Header, Stanza
+from Rattle.payload.specs use cut, sealed
+from Rattle.payload.specs.Lemmas.Whole use written_is_sealed
+from Rattle.recipients.specs use
+    AreAllowed, IsAllowed, IsKeyFor, IsKeyOf, IsSalt, IsWithin, NoneOpens, OpensNone, OpensWithSecret, SALT, SHARE, for_key, for_passphrase, key_from_shared, public_key, stretched
+from Rattle.recipients.specs.Lemmas.Keys use one_salt, within_more
+from Rattle.recipients.specs.Lemmas.Wrapping use is_share, key_opens, passphrase_opens
+from Rattle.recipients.types use Identity, X25519, secret-Secret as Secret
+use Rattle.recipients.types as identity
+from Rattle.vintage.specs use AreFor, AreForKeys, IsCheap, IsEncrypted, IsReadable, IsValid, payload_key
+from Rattle.vintage.types use Keys, Passphrase, sealing-Recipients as Recipients
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from native.List use drop, get_elem?, length, length-take_of_le, replicate, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Any recipients
+
+-- The key of the file opens it, whoever finds that key in the header.
+opens : (recipients : Recipients) (drawn : List (List ℕ)) (content file : List ℕ) (identities : List Identity) (most : ℕ)
+    → length content < 2 ^ 104 → (is : IsEncrypted recipients drawn content file)
+    → AreAllowed (length is.3.stanzas) is.3.stanzas → IsWithin most is.3.stanzas → IsKeyFor identities is.3.stanzas (take 16 is.0)
+    → IsReadable identities most file content
+opens recipients drawn content file identities most short is allowed within finds =
+    let header = is.3 in
+    let file_key = take 16 is.0 in
+    let nonce = take 16 is.1 in
+    let key = payload_key file_key nonce in
+    let pieces = sealed key 0 (cut content) in
+    ((header, file_key, nonce, pieces, is.7, (allowed, finds, is.10), length-take_of_le 16 is.1 (omega only is.6),
+      written_is_sealed key content short, is.11),
+     (λ other rest is_other same.
+        let one : header ≡ other = one_header header other (nonce ++ pieces) rest is.7 is_other (sym is.11 ∙ same) in
+        subst (λ (it : Header). (length (whole it) ≤ 2097152) × IsWithin most it.stanzas) one (is.8, within)))
+
+-- ---- A passphrase
+
+front_only : {A : Type 0} (n : ℕ) (l : List A) (i : ℕ) (x : A) → get_elem? (take n l) i ≡ some x → get_elem? l i ≡ some x
+front_only zero l i x found = absurd (cc only found)
+front_only (suc n) [] i x found = found
+front_only (suc n) (y ∷ l) zero x found = found
+front_only (suc n) (y ∷ l) (suc i) x found = front_only n l i x found
+
+pub with_passphrase : (passphrase : List ℕ) (work most : ℕ) (drawn : List (List ℕ)) (content file : List ℕ)
+    → length content < 2 ^ 104 → work ≤ most → IsEncrypted (Passphrase passphrase work) drawn content file
+    → IsReadable [ identity.Passphrase passphrase ] most file content
+with_passphrase passphrase work most drawn content file short cheap is =
+    let file_key = take 16 is.0 in
+    let mine = is.9 in
+    let salt = take 16 mine.0 in
+    let stanza = for_passphrase passphrase salt work file_key in
+    let sixteen : length file_key ≡ 16 = length-take_of_le 16 is.0 (omega only is.5) in
+    let full : length salt ≡ 16 = length-take_of_le 16 mine.0 (omega only mine.2) in
+    let bytes : AreBytes salt = λ at byte found. mine.3 at byte (front_only 16 mine.0 at byte found) in
+    let is_salt : IsSalt stanza salt work = (refl, full, bytes, mine.4, omega only mine.5) in
+    let size : length stanza.body ≡ 32 = length-seal (stretched passphrase salt work) (replicate 12 0) file_key ∙ omega only sixteen in
+    let one : is.3.stanzas ≡ [ stanza ] = mine.6 in
+    opens (Passphrase passphrase work) drawn content file [ identity.Passphrase passphrase ] most short is
+      (subst (λ l. AreAllowed (length l) l) (sym one)
+        (((λ share. absurd (cc only share.1)), (λ _. (refl, salt, work, is_salt, size))), tt))
+      (subst (IsWithin most) (sym one)
+        ((λ other rounds is_other. let same = one_salt stanza salt other work rounds is_salt is_other in omega only (cheap, same.1)), tt))
+      (subst (λ l. IsKeyFor [ identity.Passphrase passphrase ] l file_key) (sym one)
+        (inl (inl (passphrase_opens passphrase salt work file_key full bytes mine.4 (omega only mine.5) sixteen))))
+
+-- ---- A key
+
+allowed : (count : ℕ) (keys drawn : List (List ℕ)) (file_key : List ℕ) (stanzas : List Stanza) → length file_key ≡ 16
+    → AreForKeys keys drawn file_key stanzas → AreAllowed count stanzas
+allowed count [] drawn file_key [] _ _ = tt
+allowed count [] drawn file_key (_ ∷ _) _ are = absurd are
+allowed count (_ ∷ _) [] file_key _ _ are = absurd are
+allowed count (_ ∷ _) (_ ∷ _) file_key [] _ are = absurd are
+allowed count (key ∷ keys) (own ∷ drawn) file_key (stanza ∷ stanzas) sixteen are =
+    let share = public_key own in
+    let size : length (for_key key own file_key).body ≡ 32 =
+      length-seal (key_from_shared (rfc.x25519 own key) share key) (replicate 12 0) file_key ∙ omega only sixteen in
+    (subst (IsAllowed (count ≡ 1)) (sym are.1)
+      ((λ _. (share, is_share key own file_key, size)), (λ salt. absurd (cc only salt.1))),
+     allowed count keys drawn file_key stanzas sixteen are.2)
+
+free : (most : ℕ) (keys drawn : List (List ℕ)) (file_key : List ℕ) (stanzas : List Stanza)
+    → AreForKeys keys drawn file_key stanzas → IsWithin most stanzas
+free most [] drawn file_key [] _ = tt
+free most [] drawn file_key (_ ∷ _) are = absurd are
+free most (_ ∷ _) [] file_key _ are = absurd are
+free most (_ ∷ _) (_ ∷ _) file_key [] are = absurd are
+free most (key ∷ keys) (own ∷ drawn) file_key (stanza ∷ stanzas) are =
+    ((λ salt work is. absurd (cc only (ap (λ (s : Stanza). s.arguments) are.1, is.0))), free most keys drawn file_key stanzas are.2)
+
+found : (i : ℕ) (keys drawn : List (List ℕ)) (file_key : List ℕ) (stanzas : List Stanza) (it : Secret) (own : List ℕ) → length file_key ≡ 16
+    → AreForKeys keys drawn file_key stanzas → get_elem? keys i ≡ some (public_key it.secret) → get_elem? drawn i ≡ some own
+    → rfc.x25519 own (public_key it.secret) ≡ rfc.x25519 it.secret (public_key own)
+    → OpensNone (X25519 it) (take i stanzas) → IsKeyOf (X25519 it) stanzas file_key
+found i [] drawn file_key _ it own _ _ mine _ _ _ = absurd (cc only mine)
+found i (_ ∷ _) [] file_key _ it own _ are _ _ _ _ = absurd are
+found i (_ ∷ _) (_ ∷ _) file_key [] it own _ are _ _ _ _ = absurd are
+found zero (key ∷ keys) (other ∷ drawn) file_key (stanza ∷ stanzas) it own sixteen are mine for_me agree _ =
+    let public : key ≡ public_key it.secret = cc only mine in
+    let secret : other ≡ own = cc only for_me in
+    let is : stanza ≡ for_key (public_key it.secret) own file_key = are.1 ∙ (λ i. for_key (public i) (secret i) file_key) in
+    let strong = subst (λ o. rfc.x25519 o (public_key it.secret) ≢ replicate 32 0) secret
+      (subst (λ k. rfc.x25519 other k ≢ replicate 32 0) public are.0) in
+    inl (subst (λ s. OpensWithSecret it.secret s file_key) (sym is) (key_opens it.secret own file_key sixteen agree strong))
+found (suc i) (_ ∷ keys) (_ ∷ drawn) file_key (stanza ∷ stanzas) it own sixteen are mine for_me agree before =
+    inr ((before.0, before.1, tt), found i keys drawn file_key stanzas it own sixteen are.2 mine for_me agree before.2)
+
+pub with_key : (keys : List (List ℕ)) (drawn : List (List ℕ)) (content file : List ℕ) (most : ℕ)
+    → length content < 2 ^ 104 → (is : IsEncrypted (Keys keys) drawn content file)
+    → (i : ℕ) (it : Secret) (own : List ℕ) → get_elem? keys i ≡ some (public_key it.secret) → get_elem? is.2 i ≡ some own
+    → (both_agree : rfc.x25519 own (public_key it.secret) ≡ rfc.x25519 it.secret (public_key own))
+    → (none_before : OpensNone (X25519 it) (take i is.3.stanzas))
+    → IsReadable [ X25519 it ] most file content
+with_key keys drawn content file most short is i it own mine drawn_for_me both_agree none_before =
+    let file_key = take 16 is.0 in
+    let stanzas = is.3.stanzas in
+    let sixteen : length file_key ≡ 16 = length-take_of_le 16 is.0 (omega only is.5) in
+    opens (Keys keys) drawn content file [ X25519 it ] most short is
+      (allowed (length stanzas) keys is.2 file_key stanzas sixteen is.9) (free most keys is.2 file_key stanzas is.9)
+      (inl (found i keys is.2 file_key stanzas it own sixteen is.9 mine drawn_for_me both_agree none_before))

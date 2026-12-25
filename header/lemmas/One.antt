@@ -1,0 +1,87 @@
+-- A text begins with one header at most.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.header.specs use AreArguments, AreStanzas, HasNoEnd, IsHeader, spaced, to_base64, whole, wrapped
+from Rattle.header.specs.Lemmas.Headers use all_written, ending, whole_parts
+from Rattle.header.specs.Lemmas.Reading use
+    IsBodySoFar, base64_no_end, body_ends, body_goes_on, body_starts, no_end-drop, no_end-take,
+    same_line, same_word, spaced_begins_outside, spaced_no_end, wrapped-long, wrapped-short
+from Rattle.header.specs.Lemmas.Spelling use same_base64
+from Rattle.header.types use Header, Stanza
+from native.List use drop, length, length-drop, length-take_of_le, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev Reads_one : (text symbols tail behind : List ℕ) → Type 0
+Reads_one text symbols tail behind =
+    (all other : List ℕ) → HasNoEnd all → text ≡ wrapped all ++ other → (all ≡ symbols ++ tail) × (other ≡ behind)
+
+last_line : (text symbols tail behind : List ℕ) → length tail < 64 → HasNoEnd tail
+    → IsBodySoFar text symbols (wrapped tail ++ behind) → Reads_one text symbols tail behind
+last_line text symbols tail behind short in_tail so_far all other in_all same =
+    let split : wrapped tail ++ behind ≡ tail ++ 10 ∷ behind =
+      ap (λ l. l ++ behind) (wrapped-short tail short) ∙ append_assoc tail [ 10 ] behind in
+    let end = (body_ends text symbols _ tail behind so_far split in_tail short).1 all [] other in_all (append-nil text ∙ same) in
+    (end.0, end.1 ∙ append-nil behind)
+
+body_read : (fuel : ℕ) (text symbols tail behind : List ℕ) → length tail < 64 + 64 * fuel → HasNoEnd tail
+    → IsBodySoFar text symbols (wrapped tail ++ behind) → Reads_one text symbols tail behind
+body_read zero text symbols tail behind enough in_tail so_far = last_line text symbols tail behind (omega enough) in_tail so_far
+body_read (suc fuel) text symbols tail behind enough in_tail so_far =
+    let cases : (length tail < 64) ⊎ (64 ≤ length tail) = omega in
+    elim cases [
+      | inl short ↦ last_line text symbols tail behind short in_tail so_far
+      | inr long ↦ λ all other in_all same.
+        let line = take 64 tail in
+        let rest = drop 64 tail in
+        let split : wrapped tail ++ behind ≡ line ++ 10 ∷ (wrapped rest ++ behind) =
+          ap (λ l. l ++ behind) (wrapped-long tail long) ∙ append_assoc line (10 ∷ wrapped rest) behind in
+        let end = body_read fuel text (symbols ++ line) rest behind (omega (enough, long, length-drop 64 tail)) (no_end-drop 64 tail in_tail)
+          (body_goes_on text symbols _ line (wrapped rest ++ behind) so_far split (no_end-take 64 tail in_tail) (length-take_of_le 64 tail long))
+          all other in_all same in
+        (end.0 ∙ append_assoc symbols line rest ∙ ap (λ l. symbols ++ l) (take-append-drop 64 tail), end.1) ]
+
+same_body : (a b behind_a behind_b : List ℕ) → HasNoEnd a → HasNoEnd b → wrapped a ++ behind_a ≡ wrapped b ++ behind_b
+    → (a ≡ b) × (behind_a ≡ behind_b)
+same_body a b behind_a behind_b in_a in_b same =
+    let end = body_read (length a) (wrapped a ++ behind_a) [] a behind_a omega in_a (body_starts _) b behind_b in_b same in
+    (sym end.0, sym end.1)
+
+same_words : (a b : List (List ℕ)) → AreArguments a → AreArguments b → spaced a ≡ spaced b → a ≡ b
+same_words [] [] _ _ _ = refl
+same_words [] (_ ∷ _) _ _ same = absurd (cc only same)
+same_words (_ ∷ _) [] _ _ same = absurd (cc only same)
+same_words (x ∷ a) (y ∷ b) in_a in_b same =
+    let one = same_word x y (spaced a) (spaced b) in_a.1 in_b.1 (spaced_begins_outside a) (spaced_begins_outside b) (cc only same) in
+    let rest = same_words a b in_a.2 in_b.2 one.1 in
+    λ i. one.0 i ∷ rest i
+
+same_stanzas : (a b : List Stanza) (code_a code_b behind_a behind_b : List ℕ) → AreStanzas a → AreStanzas b
+    → all_written a ++ ending code_a behind_a ≡ all_written b ++ ending code_b behind_b
+    → (a ≡ b) × (to_base64 code_a ≡ to_base64 code_b) × (behind_a ≡ behind_b)
+same_stanzas [] [] c d r s _ _ same =
+    let one = same_line (to_base64 c) (to_base64 d) r s (base64_no_end c) (base64_no_end d) (cc only same) in
+    (refl, one.0, one.1)
+same_stanzas [] (_ ∷ _) c d r s _ _ same = absurd (cc only same)
+same_stanzas (_ ∷ _) [] c d r s _ _ same = absurd (cc only same)
+same_stanzas (x ∷ a) (y ∷ b) c d r s in_a in_b same =
+    let parts : (stanza : Stanza) (rest : List Stanza) (code behind : List ℕ) → all_written (stanza ∷ rest) ++ ending code behind
+          ≡ 45 ∷ 62 ∷ (spaced stanza.arguments ++ 10 ∷ (wrapped (to_base64 stanza.body) ++ (all_written rest ++ ending code behind))) =
+      λ stanza rest code behind. simp append_assoc in
+    let flat = sym (parts x a c r) ∙ same ∙ parts y b d s in
+    let line = same_line (spaced x.arguments) (spaced y.arguments) _ _ (spaced_no_end x.arguments in_a.0.1) (spaced_no_end y.arguments in_b.0.1)
+      (cc only flat) in
+    let body = same_body (to_base64 x.body) (to_base64 y.body) _ _ (base64_no_end x.body) (base64_no_end y.body) line.1 in
+    let rest = same_stanzas a b c d r s in_a.1 in_b.1 body.1 in
+    let words = same_words x.arguments y.arguments in_a.0.1 in_b.0.1 line.0 in
+    let bytes = same_base64 x.body y.body in_a.0.2 in_b.0.2 body.0 in
+    ((λ i. record { arguments = words i; body = bytes i } ∷ rest.0 i), rest.1, rest.2)
+
+pub one_header : (a b : Header) (behind_a behind_b : List ℕ) → IsHeader a → IsHeader b
+    → whole a ++ behind_a ≡ whole b ++ behind_b → a ≡ b
+one_header a b behind_a behind_b is_a is_b same =
+    let flat = sym (whole_parts a behind_a) ∙ same ∙ whole_parts b behind_b in
+    let one = same_stanzas a.stanzas b.stanzas a.code b.code behind_a behind_b is_a.1 is_b.1 (cc only flat) in
+    let code = same_base64 a.code b.code is_a.3 is_b.3 one.1 in
+    λ i. record { stanzas = one.0 i; code = code i }

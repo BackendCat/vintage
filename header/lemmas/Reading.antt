@@ -183,12 +183,12 @@ pub arguments-append : (a b : List (List ℕ)) → AreArguments a → AreArgumen
 arguments-append [] b _ in_b = in_b
 arguments-append (word ∷ a) b in_a in_b = (in_a.0, in_a.1, arguments-append a b in_a.2 in_b)
 
-spaced_begins_outside : (arguments : List (List ℕ)) → BeginsOutside (spaced arguments)
+pub spaced_begins_outside : (arguments : List (List ℕ)) → BeginsOutside (spaced arguments)
 spaced_begins_outside [] = tt
 spaced_begins_outside (word ∷ rest) = λ inside. omega inside.0
 
 -- A text has one longest word in front.
-same_word : (a b behind_a behind_b : List ℕ)
+pub same_word : (a b behind_a behind_b : List ℕ)
     → ArePrintable a → ArePrintable b → BeginsOutside behind_a → BeginsOutside behind_b
     → a ++ behind_a ≡ b ++ behind_b → (a ≡ b) × (behind_a ≡ behind_b)
 same_word [] [] r s _ _ _ _ same = (refl, same)
