@@ -1,0 +1,110 @@
+-- What was wrapped for somebody, they open, and the standard allows it.
+
+from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.header.specs use AreArguments, AreBytes, ArePrintable, to_base64
+from Rattle.header.types use Stanza
+from Rattle.matrix_encoding.specs use symbol
+from Rattle.matrix_encoding.specs.Lemmas.Base64 use to_base64-group, to_base64-nil, to_base64-one, to_base64-two
+from Rattle.recipients.specs use
+    IsAllowed, IsSalt, IsShare, OpensWithPassphrase, OpensWithSecret, SALT, SHARE, decimal, for_key, for_passphrase, key_from_shared,
+    public_key, wrapped
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from native.Bits use bit_and-le_right
+from native.List use get_elem?, length, replicate
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+length_mapped : (f : ℕ → ℕ) (l : List ℕ) → length (map f l) ≡ length l
+length_mapped f [] = refl
+length_mapped f (x ∷ l) = omega (length_mapped f l)
+
+bytes_mapped : (f : ℕ → ℕ) → ((i : ℕ) → f i < 256) → (l : List ℕ) → AreBytes (map f l)
+bytes_mapped f small [] i byte found = absurd (cc only found)
+bytes_mapped f small (x ∷ l) zero byte found = subst (λ b. b < 256) (cc only found) (small x)
+bytes_mapped f small (x ∷ l) (suc i) byte found = bytes_mapped f small l i byte found
+
+encoded : (n : ℕ) → (length (rfc.encodeUCoordinate n) ≡ 32) × AreBytes (rfc.encodeUCoordinate n)
+encoded n =
+    let byte = λ (i : ℕ). bit_and (n % rfc.prime / 2 ^ (8 * i)) 255 in
+    (length_mapped byte (rfc.range_from 0 32), bytes_mapped byte (λ i. omega (bit_and-le_right (n % rfc.prime / 2 ^ (8 * i)) 255)) (rfc.range_from 0 32))
+
+-- What the ladder ends with, before it is encoded.
+last_number : (secret point : List ℕ) → (n : ℕ) × (rfc.x25519 secret point ≡ rfc.encodeUCoordinate n)
+unfolding rfc.x25519
+last_number secret point =
+    let k = rfc.decodeScalar25519 secret in
+    let x_1 = rfc.decodeUCoordinate point % rfc.prime in
+    let s = rfc.rfc_loop k x_1 255 (rfc.one_elem, rfc.zero_elem, x_1, rfc.one_elem, 0) in
+    let xs = rfc.cswap s.4 s.0 s.2 in
+    let zs = rfc.cswap s.4 s.1 s.3 in
+    (rfc.fmul xs.0 (rfc.fpow zs.0 (rfc.prime - 2)), refl)
+
+pub length-x25519 : (secret point : List ℕ) → length (rfc.x25519 secret point) ≡ 32
+length-x25519 secret point = let last = last_number secret point in ap length last.1 ∙ (encoded last.0).0
+
+pub bytes-x25519 : (secret point : List ℕ) → AreBytes (rfc.x25519 secret point)
+bytes-x25519 secret point = let last = last_number secret point in subst AreBytes (sym last.1) (encoded last.0).1
+
+pub is_share : (public drawn file_key : List ℕ) → IsShare (for_key public drawn file_key) (public_key drawn)
+is_share public drawn file_key = (refl, length-x25519 drawn rfc.basepoint, bytes-x25519 drawn rfc.basepoint)
+
+-- That both sides come to the same secret is a theorem about the curve, which is not proved here: so it is a premise.
+pub key_opens : (secret drawn file_key : List ℕ) → length file_key ≡ 16
+    → rfc.x25519 drawn (public_key secret) ≡ rfc.x25519 secret (public_key drawn)
+    → rfc.x25519 drawn (public_key secret) ≢ replicate 32 0
+    → OpensWithSecret secret (for_key (public_key secret) drawn file_key) file_key
+key_opens secret drawn file_key sixteen agree strong =
+    (public_key drawn, is_share (public_key secret) drawn file_key, sixteen, (λ weak. strong (agree ∙ weak)),
+      ap (λ shared. wrapped (key_from_shared shared (public_key drawn) (public_key secret)) file_key) agree)
+
+pub passphrase_opens : (passphrase salt : List ℕ) (work : ℕ) (file_key : List ℕ) → length salt ≡ 16 → AreBytes salt
+    → 0 < work → work < 64 → length file_key ≡ 16
+    → OpensWithPassphrase passphrase (for_passphrase passphrase salt work file_key) file_key
+passphrase_opens passphrase salt work file_key full bytes least small sixteen =
+    (salt, work, (refl, full, bytes, least, small), sixteen, refl)
+
+-- ---- The arguments can stand in a header
+
+symbol_printable : (n : ℕ) → (33 ≤ symbol n) × (symbol n ≤ 126)
+symbol_printable n = grind
+
+base64_printable : (bytes : List ℕ) → ArePrintable (to_base64 bytes)
+base64_printable [] = subst ArePrintable (sym to_base64-nil) tt
+base64_printable (a ∷ []) =
+    let p = symbol_printable (a / 4) in
+    let q = symbol_printable (a % 4 * 16) in
+    subst ArePrintable (sym (to_base64-one a)) (p.0, p.1, (q.0, q.1, tt))
+base64_printable (a ∷ b ∷ []) =
+    let p = symbol_printable (a / 4) in
+    let q = symbol_printable (a % 4 * 16 + b / 16) in
+    let r = symbol_printable (b % 16 * 4) in
+    subst ArePrintable (sym (to_base64-two a b)) (p.0, p.1, (q.0, q.1, (r.0, r.1, tt)))
+base64_printable (a ∷ b ∷ c ∷ rest) =
+    let p = symbol_printable (a / 4) in
+    let q = symbol_printable (a % 4 * 16 + b / 16) in
+    let r = symbol_printable (b % 16 * 4 + c / 64) in
+    let s = symbol_printable (c % 64) in
+    subst ArePrintable (sym (to_base64-group a b c rest))
+      (p.0, p.1, (q.0, q.1, (r.0, r.1, (s.0, s.1, base64_printable rest))))
+
+base64_some : (bytes : List ℕ) → bytes ≢ [] → to_base64 bytes ≢ []
+base64_some [] not_none _ = not_none refl
+base64_some (a ∷ []) _ same = absurd (cc only (to_base64-one a, same))
+base64_some (a ∷ b ∷ []) _ same = absurd (cc only (to_base64-two a b, same))
+base64_some (a ∷ b ∷ c ∷ rest) _ same = absurd (cc only (to_base64-group a b c rest, same))
+
+pub share_arguments : (share : List ℕ) → length share ≡ 32 → AreArguments [ SHARE, to_base64 share ]
+share_arguments share full =
+    ((λ same. cc only same), omega,
+      (base64_some share (λ same. omega (full, ap length same)), base64_printable share, tt))
+
+decimal_arguments : (n : ℕ) → n < 64 → AreArguments [ decimal n ]
+decimal_arguments n small = grind
+
+pub salt_arguments : (salt : List ℕ) (work : ℕ) → length salt ≡ 16 → work < 64
+    → AreArguments [ SALT, to_base64 salt, decimal work ]
+salt_arguments salt work full small =
+    ((λ same. cc only same), omega,
+      (base64_some salt (λ same. omega (full, ap length same)), base64_printable salt, decimal_arguments work small))

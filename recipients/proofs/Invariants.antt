@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Rattle.recipients.crate.given use are_allowed-given, file_key-given, unwrap_any-given
-from Rattle.recipients.specs use AreAllowed, Finds, IsKeyFor, IsKeyOf, NoneOpens, OpensNone
+from Rattle.recipients.crate.given use are_allowed-given, file_key-given, unwrap_any-given, work_beyond-given
+from Rattle.recipients.specs use AreAllowed, Finds, IsKeyFor, IsKeyOf, IsWithin, NoneOpens, OpensNone
 from Rattle.recipients.types use Unwrapped
 from native.List use length
 from std.Logic use ◌↔◌
@@ -10,18 +10,23 @@ from std.Logic use ◌↔◌
 abbrev pub file_key {𝓁} : file_key-given {𝓁, _}
 file_key = record {
   loop-identity = λ now. (it : Unwrapped)
-      → Finds (IsKeyFor now.identity-iterator now.stanzas.now) (NoneOpens now.identity-iterator now.stanzas.now) now.most_work now.stanzas.now it
-      → Finds (IsKeyFor now.identities.now now.stanzas.now) (NoneOpens now.identities.now now.stanzas.now) now.most_work now.stanzas.now it;
+      → Finds (IsKeyFor now.identity-iterator now.stanzas.now) (NoneOpens now.identity-iterator now.stanzas.now) it
+      → Finds (IsKeyFor now.identities.now now.stanzas.now) (NoneOpens now.identities.now now.stanzas.now) it;
 }
 
 abbrev pub unwrap_any {𝓁} : unwrap_any-given {𝓁, _}
 unwrap_any = record {
-  loop-stanza = λ now. (it : Unwrapped)
-      → Finds (IsKeyOf now.identity.now now.stanza-iterator) (OpensNone now.identity.now now.stanza-iterator) now.most_work now.stanza-iterator it
-      → Finds (IsKeyOf now.identity.now now.stanzas.now) (OpensNone now.identity.now now.stanzas.now) now.most_work now.stanzas.now it;
+  loop-stanza = λ now. IsWithin 24 now.stanza-iterator × ((it : Unwrapped)
+      → Finds (IsKeyOf now.identity.now now.stanza-iterator) (OpensNone now.identity.now now.stanza-iterator) it
+      → Finds (IsKeyOf now.identity.now now.stanzas.now) (OpensNone now.identity.now now.stanzas.now) it);
 }
 
 abbrev pub are_allowed {𝓁} : are_allowed-given {𝓁, _}
 are_allowed = record {
   loop-stanza = λ now. AreAllowed (length now.stanzas.now) now.stanza-iterator ↔ AreAllowed (length now.stanzas.now) now.stanzas.now;
+}
+
+abbrev pub work_beyond {𝓁} : work_beyond-given {𝓁, _}
+work_beyond = record {
+  loop-stanza = λ now. IsWithin now.most_work now.stanza-iterator ↔ IsWithin now.most_work now.stanzas.now;
 }

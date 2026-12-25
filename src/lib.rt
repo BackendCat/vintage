@@ -1,0 +1,30 @@
+//! Files encrypted in the format of age, <https://age-encryption.org>.
+//!
+//! Whoever has the key gets back exactly the file that was encrypted, or a clear no. A file that is encrypted to your public
+//! key can come from anybody: that it opens says nothing about who made it.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod opening;
+mod sealing;
+
+pub use opening::{Opener, Refused, Unfinished, decrypt};
+pub use recipients::{HIGHEST_WORK, Identity, Secret};
+pub use sealing::{CannotEncrypt, Recipients, Sealer, encrypt};
+
+/// The header, up to the content's nonce, is no longer than this. It is the limit of age.
+pub const LONGEST_HEADER: usize = 2 * 1024 * 1024;
+
+/// The code in the last line of the header. Only somebody who has the file's key can make it.
+fn code(file_key: &[u8; 16], head: &[u8]) -> [u8; 32]
+    ensures { result ≡ specs.code file_key.now head.now }
+{
+    kdf::hmac_sha256(&recipients::hkdf(file_key, &[], b"header"), head)
+}
+
+fn payload_key(file_key: &[u8; 16], nonce: &[u8; 16]) -> [u8; 32]
+    ensures { result ≡ specs.payload_key file_key.now nonce.now }
+{
+    recipients::hkdf(file_key, nonce, b"payload")
+}

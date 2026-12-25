@@ -1,0 +1,445 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.header.specs use AreArguments, AreBytes, IsHeader, IsStanza, Reads, head, to_base64, whole
+from Rattle.header.types use Header, Stanza
+from Rattle.payload.specs use IsSealed
+from Rattle.randomness.specs.Lemmas.Calls use drawn-after
+from Rattle.recipients.specs.Lemmas.Keys use no_key_for, one_key, within_more
+from Rattle.recipients.specs use AreAllowed, Finds, IsKeyFor, IsWithin, NoneOpens, SALT, WrapsForKey, decimal, for_passphrase, public_key
+from Rattle.recipients.specs.Lemmas.Wrapping use length-x25519, salt_arguments, share_arguments
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from Rattle.recipients.types use Key, NotOurs, Unwrapped, Weak
+from Rattle.vintage.crate.needs use
+    opening-begin-returns-goal, opening-begin-returns-then-len-lt16-goal,
+    opening-decrypt-returns-goal, opening-decrypt-returns-in_err-finish-goal, opening-decrypt-returns-in_err-opener-goal,
+    opening-impl-Opener-a-finish-returns-goal, opening-impl-Opener-a-finish-returns-in_err-begin-goal,
+    opening-impl-Opener-a-finish-returns-in_err-last_content-goal, opening-impl-Opener-a-push-returns-goal,
+    opening-impl-Opener-a-push-returns-in_err-state-goal, opening-key_of-file_key-requires-goal,
+    opening-key_of-is_same-requires-goal, opening-key_of-returns-goal, opening-more_header-returns-then-is_long-goal,
+    sealing-begin-returns-clause-begun-goal, sealing-begin-returns-then-len-gt2097152-clause-refused-goal,
+    sealing-wrap_all-returns-clause-wrapped-goal,
+    sealing-draw-io-loop-drawn-preserved-goal, sealing-for_keys-loop-i-preserved-goal, sealing-for_keys-returns-clause-wrapped-goal
+from Rattle.vintage.specs use AreDrawn, AreFor, AreForKeys, AreStanzas, Begins, GoesOn, HasKey, IsBegun, IsLeft, IsLeftIn, IsReadable, IsWhy, Opens, code, payload_key, recipients_of
+from Rattle.vintage.specs.Lemmas.Writing use all_dropped, and_one_more, header_text, next_of
+from Rattle.vintage.specs.Lemmas.Reading use begun, ended, is_broken, is_cut, long_header, never_ends, no_key, no_nonce, through, too_long
+from Rattle.vintage.types use Content, Front, opening-Opener as Opener, opening-Refused as Refused, opening-State as State, sealing-Recipients as Recipients, sealing-Sealer as Sealer, Keys, Passphrase, TooMany
+from RattleGenerated.Prelude use Err, Ok, Result, min
+from RattleLanguage.Target use address_space
+from native.List use drop, length, length-append, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌↔◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+use Rattle.payload.specs as payload
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc)
+
+same_answer : (given content : List ℕ) (answer : Result (List ℕ) Refused) → answer ≡ Ok given
+    → (answer ≡ Ok content) ↔ (given ≡ content)
+same_answer given content answer is = ((λ same. cc only (is, same)), λ same. is ∙ (λ i. Ok (same i)))
+
+both : {A B C : Type 0} → A ↔ B → B ↔ C → A ↔ C
+both first second = ((λ a. second.0 (first.0 a)), λ c. first.1 (second.1 c))
+
+refusal : {A : Type 0} (content : List ℕ) (why : Refused) (answer : Result (List ℕ) Refused) → answer ≡ Err why → (A → ⊥)
+    → (answer ≡ Ok content) ↔ A
+refusal content why answer is never = ((λ same. cc only (is, same)), λ a. absurd (never a))
+
+swapped : {A B : Type 0} → A ↔ B → B ↔ A
+swapped same = (same.1, same.0)
+
+-- ---- The end
+
+-- What `finish` says of a beginning that a header has.
+pub opening-impl-Opener-a-finish-returns-in_err-begin {𝓁} : opening-impl-Opener-a-finish-returns-in_err-begin-goal {𝓁}
+opening-impl-Opener-a-finish-returns-in_err-begin known last =
+    let it = known.args.self in
+    let text : known.deref.result.now ≡ known.in-Front.held = grind only (known.deref.ensures.value) in
+    let never = subst (Begins it.identities.now it.most_work known.deref.result.now) known.in_err-begin.is known.begin.ensures.value in
+    refusal last known.in_err-begin.field-0 _ refl (λ is. never [] last
+      (subst (λ l. IsReadable it.identities.now it.most_work (l ++ []) last) (sym text)
+        (subst (λ s. IsLeftIn it.identities.now it.most_work s [] last) known.in-Front.is is)))
+
+pub opening-impl-Opener-a-finish-returns-in_err-last_content {𝓁} : opening-impl-Opener-a-finish-returns-in_err-last_content-goal {𝓁}
+opening-impl-Opener-a-finish-returns-in_err-last_content known last =
+    let it = known.args.self in
+    let text : known.deref.result.now ≡ known.in-Front.held = grind only (known.deref.ensures.value) in
+    let goes = subst (Begins it.identities.now it.most_work known.deref.result.now)
+      (known.in_ok-begin.is ∙ (λ i. Ok (known.in-Some.is i))) known.begin.ensures.value in
+    refusal last known.in_err-last_content.field-0 _ refl (λ is.
+      never_ends (λ more. IsReadable it.identities.now it.most_work (known.deref.result.now ++ more)) payload.IsLeft
+        known.in-Some.field-0.0 known.in-Some.field-0.1 goes
+        (λ other left. cc only (known.in_err-last_content.is, (known.last_content-in-Front.ensures.value other).1 left)) last
+        (subst (λ l. IsReadable it.identities.now it.most_work (l ++ []) last) (sym text)
+          (subst (λ s. IsLeftIn it.identities.now it.most_work s [] last) known.in-Front.is is)))
+
+pub opening-impl-Opener-a-finish-returns {𝓁} : opening-impl-Opener-a-finish-returns-goal {𝓁}
+opening-impl-Opener-a-finish-returns known last =
+    let it = known.args.self in
+    elim known.match-state.branch [
+      | inl way ↦
+        subst (λ s. (known.match-state.value ≡ Ok last) ↔ IsLeftIn it.identities.now it.most_work s [] last) (sym way.in-Content.is)
+          (subst (λ r. (r ≡ Ok last) ↔ payload.IsLeft way.in-Content.field-0 [] last) (sym way.value-is)
+            (way.last_content.ensures.value last))
+      | inr way ↦
+        let opening = way.in-Some.field-0.0 in
+        let content = way.in-Some.field-0.1 in
+        let end = way.in_ok-last_content.field-0 in
+        let text : way.deref.result.now ≡ way.in-Front.held = grind only (way.deref.ensures.value) in
+        let goes = subst (Begins it.identities.now it.most_work way.deref.result.now)
+          (way.in_ok-begin.is ∙ (λ i. Ok (way.in-Some.is i))) way.begin.ensures.value in
+        let joined : way.borrow-extend_from_slice.new ≡ content ++ end =
+          equal_appends way.extend_from_slice.ensures.value ∙ ap (λ l. content ++ l) (grind only (way.deref-in-Front.ensures.value)) in
+        let only = λ (other : List ℕ).
+          both (swapped (same_answer end other _ way.in_ok-last_content.is)) (way.last_content-in-Front.ensures.value other) in
+        let whole = ended (λ more. IsReadable it.identities.now it.most_work (way.deref.result.now ++ more)) payload.IsLeft
+          opening content end goes only last in
+        subst (λ s. (known.match-state.value ≡ Ok last) ↔ IsLeftIn it.identities.now it.most_work s [] last) (sym way.in-Front.is)
+          (both (same_answer (content ++ end) last _ (way.value-is ∙ (λ i. Ok (joined i))))
+            (subst (λ l. (content ++ end ≡ last) ↔ IsReadable it.identities.now it.most_work (l ++ []) last) text whole)) ]
+
+-- ---- At once
+
+pub opening-decrypt-returns-in_err-opener {𝓁} : opening-decrypt-returns-in_err-opener-goal {𝓁}
+opening-decrypt-returns-in_err-opener known content =
+    let file = known.args.file.now in
+    let opener = known.new.result in
+    let never = subst (Opens opener file) known.in_err-opener.is known.push-opener.ensures.value in
+    refusal content known.in_err-opener.field-0 _ refl (λ is. never [] content
+      (subst (λ l. IsLeft opener l content) (sym (append-nil file)) ((known.new.ensures.value.2 file content).1 is)))
+
+pub opening-decrypt-returns-in_err-finish {𝓁} : opening-decrypt-returns-in_err-finish-goal {𝓁}
+opening-decrypt-returns-in_err-finish known content =
+    let file = known.args.file.now in
+    let opener = known.new.result in
+    let goes = subst (Opens opener file) known.in_ok-opener.is known.push-opener.ensures.value in
+    refusal content known.in_err-finish.field-0 _ refl (λ is.
+      never_ends (λ more. IsLeft opener (file ++ more)) IsLeft known.in_ok-opener.field-0.0 known.in_ok-opener.field-0.1.bytes goes
+        (λ other left. cc only (known.in_err-finish.is, (known.finish.ensures.value other).1 left)) content
+        (subst (λ l. IsLeft opener l content) (sym (append-nil file)) ((known.new.ensures.value.2 file content).1 is)))
+
+pub opening-decrypt-returns {𝓁} : opening-decrypt-returns-goal {𝓁}
+opening-decrypt-returns known content =
+    let file = known.args.file.now in
+    let opener = known.new.result in
+    let first = known.in_ok-opener.field-0.1.bytes in
+    let end = known.in_ok-finish.field-0 in
+    let goes = subst (Opens opener file) known.in_ok-opener.is known.push-opener.ensures.value in
+    let joined : known.borrow-extend_from_slice.new ≡ first ++ end =
+      equal_appends known.extend_from_slice.ensures.value ∙ ap (λ l. first ++ l) (grind only (known.deref.ensures.value)) in
+    let only = λ (other : List ℕ). both (swapped (same_answer end other _ known.in_ok-finish.is)) (known.finish.ensures.value other) in
+    both (same_answer (first ++ end) content _ (λ i. Ok (joined i)))
+      (both (ended (λ more. IsLeft opener (file ++ more)) IsLeft known.in_ok-opener.field-0.0 first end goes only content)
+        (subst (λ l. IsLeft opener (file ++ []) content ↔ IsReadable known.args.identities.now (min known.args.most_work 24) l content)
+          (append-nil file) (known.new.ensures.value.2 (file ++ []) content)))
+
+-- ---- One part
+
+pub opening-impl-Opener-a-push-returns-in_err-state {𝓁} : opening-impl-Opener-a-push-returns-in_err-state-goal {𝓁}
+opening-impl-Opener-a-push-returns-in_err-state known more content is =
+    let it = known.args.self in
+    let part = known.args.part.now in
+    let held = known.in-Front.held in
+    let text = equal_appends known.extend_from_slice.ensures.value in
+    let never = subst
+      (GoesOn (λ more. IsReadable it.identities.now it.most_work (known.borrow-extend_from_slice.new ++ more)) (IsLeftIn it.identities.now it.most_work))
+      known.in_err-state.is known.more_header-state.ensures.value in
+    never more content (subst (λ l. IsReadable it.identities.now it.most_work l content)
+      (sym (append_assoc held part more) ∙ ap (λ l. l ++ more) (sym text))
+      (subst (λ s. IsLeftIn it.identities.now it.most_work s (part ++ more) content) known.in-Front.is is))
+
+pub opening-impl-Opener-a-push-returns {𝓁} : opening-impl-Opener-a-push-returns-goal {𝓁}
+opening-impl-Opener-a-push-returns known =
+    let it = known.args.self in
+    let part = known.args.part.now in
+    let After = IsLeftIn it.identities.now it.most_work in
+    let Goes = λ (before : State) (after : State) (bytes : List ℕ).
+      GoesOn {A = State} (λ more. After before (part ++ more)) After (Ok (after, bytes)) in
+    elim known.match-state.branch [
+      | inl way ↦
+        let opening = way.in-Ok.field-0.0 in
+        let bytes = way.in-Ok.field-0.1 in
+        let goes = subst (payload.Opens way.in-Content.field-0 part) way.in-Ok.is way.push.ensures.value in
+        subst (λ s. Goes it.state s known.match-state.value-field-1) (sym way.value-field-0-is)
+          (subst (Goes it.state (Content opening)) (sym way.value-field-1-is)
+            (subst (λ s. Goes s (Content opening) bytes) (sym way.in-Content.is) goes))
+      | inr way ↦
+        let held = way.in-Front.held in
+        let all = way.borrow-extend_from_slice.new in
+        let state = way.in_ok-state.field-0.0 in
+        let bytes = way.in_ok-state.field-0.1 in
+        let Readable = IsReadable it.identities.now it.most_work in
+        let goes = subst (GoesOn (λ more. Readable (all ++ more)) After) way.in_ok-state.is way.more_header-state.ensures.value in
+        let text : (more : List ℕ) → held ++ (part ++ more) ≡ all ++ more = λ more.
+          sym (append_assoc held part more) ∙ ap (λ l. l ++ more) (sym (equal_appends way.extend_from_slice.ensures.value)) in
+        let goes_on : Goes (Front held way.in-Front.searched) state bytes =
+          through (λ more. Readable (held ++ (part ++ more))) (λ more. Readable (all ++ more)) After
+            (λ more content. (subst (λ l. Readable l content) (text more), subst (λ l. Readable l content) (sym (text more))))
+            (Ok (state, bytes)) goes in
+        subst (λ s. Goes it.state s known.match-state.value-field-1) (sym way.value-field-0-is)
+          (subst (Goes it.state state) (sym way.value-field-1-is)
+            (subst (λ s. Goes s state bytes) (sym way.in-Front.is) goes_on)) ]
+
+-- ---- A header, from its first byte to the start of the content
+
+pub opening-more_header-returns-then-is_long {𝓁} : opening-more_header-returns-then-is_long-goal {𝓁}
+opening-more_header-returns-then-is_long known more content is =
+    let text : known.deref-then-is_long.result.now ≡ known.args.held = grind only (known.deref-then-is_long.ensures.value) in
+    let not_yet = subst (Begins known.args.identities.now known.args.most_work known.deref-then-is_long.result.now)
+      (known.in_ok-begin.is ∙ (λ i. Ok (known.in-None.is i))) known.begin.ensures.value in
+    let long : 2097168 < length known.deref-then-is_long.result.now =
+      grind only (known.is_long.is, known.if-is_long-then-is_long.is, known.len.ensures.value, ap length text) in
+    too_long known.args.identities.now known.args.most_work known.deref-then-is_long.result.now not_yet long more content
+      (subst (λ l. IsReadable known.args.identities.now known.args.most_work (l ++ more) content) (sym text) is)
+
+pub opening-begin-returns-then-len-lt16 {𝓁} : opening-begin-returns-then-len-lt16-goal {𝓁}
+opening-begin-returns-then-len-lt16 known =
+    no_nonce known.args.identities.now known.args.most_work known.args.text.now known.in-Ok.field-0.0 known.in-Ok.field-0.1
+      (subst (Reads IsHeader whole known.args.text.now) known.in-Ok.is known.read.ensures.value)
+      (omega only (known.len.ensures.value, known.if-len-lt16.is))
+
+pub opening-begin-returns {𝓁} : opening-begin-returns-goal {𝓁}
+opening-begin-returns known =
+    let identities = known.args.identities.now in
+    let most = known.args.most_work in
+    let text = known.args.text.now in
+    let header = known.in-Ok.field-0.0 in
+    let rest = known.in-Ok.field-0.1 in
+    let file_key = known.in_ok-file_key.field-0 in
+    let read = subst (Reads IsHeader whole text) known.in-Ok.is known.read.ensures.value in
+    let key = subst (HasKey identities most header) known.in_ok-file_key.is known.key_of-file_key.ensures.value in
+    let short : length text - length rest.now ≤ 2097152 =
+      grind only (known.if-len-gt2097152.is, known.len-2.ensures.value, known.len-3.ensures.value) in
+    let nonce : known.borrow-copy_from_slice.new ≡ take 16 rest.now =
+      grind only (known.copy_from_slice.ensures.value, known.index.ensures.value) in
+    let behind : known.index-2.result.now ≡ drop 16 rest.now = grind only (known.index-2.ensures.value) in
+    let opening = known.new.result in
+    let part = known.index-2.result.now in
+    let is_ours : (more content : List ℕ) → IsReadable identities most (text ++ more) content ↔ payload.IsLeft opening (part ++ more) content =
+      λ more content.
+        subst (λ l. IsReadable identities most (text ++ more) content ↔ IsSealed opening.key opening.number l content)
+          (λ i. sym known.new.ensures.value.2 i ++ (sym behind i ++ more))
+          (subst (λ n. IsReadable identities most (text ++ more) content ↔ IsSealed opening.key n (drop 16 rest.now ++ more) content)
+            (sym known.new.ensures.value.1)
+            (subst (λ k. IsReadable identities most (text ++ more) content ↔ IsSealed k 0 (drop 16 rest.now ++ more) content)
+              (sym (known.new.ensures.value.0 ∙ known.payload_key.ensures.value ∙ ap (payload_key file_key) nonce))
+              (begun identities most text header rest file_key read (omega only (known.if-len-lt16.is, known.len.ensures.value)) short key
+                more content))) in
+    let Middle = λ (more content : List ℕ). payload.IsLeft opening (part ++ more) content in
+    elim known.match-push.branch [
+      | inl way ↦
+        let it = way.in-Ok-push.field-0 in
+        let goes = subst (payload.Opens opening part) way.in-Ok-push.is known.push.ensures.value in
+        subst (Begins identities most text) (sym way.value-is)
+          (through (λ more. IsReadable identities most (text ++ more)) Middle payload.IsLeft is_ours (Ok it) goes)
+      | inr way ↦
+        let never = subst (payload.Opens opening part) way.in-Err-push.is known.push.ensures.value in
+        subst (Begins identities most text) (sym way.value-is) (λ more content is. never more content ((is_ours more content).0 is)) ]
+
+pub opening-key_of-file_key-requires {𝓁} : opening-key_of-file_key-requires-goal {𝓁}
+opening-key_of-file_key-requires known =
+    let second : known.deref-2.result.now ≡ known.deref-3.result.now = grind only (known.deref-2.ensures.value, known.deref-3.ensures.value) in
+    subst (IsWithin 24) second
+      (within_more known.args.most_work 24 known.deref-2.result.now known.requires.cheap (known.work_beyond.ensures.none known.in-None.is))
+
+pub opening-key_of-is_same-requires {𝓁} : opening-key_of-is_same-requires-goal {𝓁}
+opening-key_of-is_same-requires known =
+    let same_code : length known.args.header.now.code ≡ length known.deref-in-Key-3.result.now =
+      ap length (sym known.deref-in-Key-3.ensures.value) in
+    omega only (known.code.range-length, known.requires.code, same_code)
+
+pub opening-key_of-returns {𝓁} : opening-key_of-returns-goal {𝓁}
+opening-key_of-returns known =
+    let identities = known.args.identities.now in
+    let most = known.args.most_work in
+    let header = known.args.header.now in
+    let allowed : AreAllowed (length header.stanzas) header.stanzas =
+      let stanzas : known.deref.result.now ≡ header.stanzas = grind only (known.deref.ensures.value) in
+      subst (λ l. AreAllowed (length l) l) stanzas (known.are_allowed.ensures.value.0 known.if-not-are_allowed.is) in
+    let within : IsWithin most header.stanzas =
+      let stanzas : known.deref-2.result.now ≡ header.stanzas = grind only (known.deref-2.ensures.value) in
+      subst (IsWithin most) stanzas (known.work_beyond.ensures.none known.in-None.is) in
+    let searched : (it : Unwrapped) → known.file_key.result ≡ it
+        → Finds (IsKeyFor identities header.stanzas) (NoneOpens identities header.stanzas) it = λ it is.
+      let stanzas : known.deref-3.result.now ≡ header.stanzas = grind only (known.deref-3.ensures.value) in
+      subst (λ l. Finds (IsKeyFor identities l) (NoneOpens identities l) it) stanzas
+        (subst (Finds (IsKeyFor identities known.deref-3.result.now) (NoneOpens identities known.deref-3.result.now)) is known.file_key.ensures.value) in
+    let Answer = HasKey identities most header in
+    elim known.after-match-file_key.branch [
+      | inl way ↦
+        let key = way.in-Key.field-0 in
+        let ours = searched (Key key) way.in-Key.is in
+        let text : way.deref-in-Key-2.result.now ≡ head header.stanzas =
+          grind only (way.deref-in-Key-2.ensures.value) ∙ way.head.ensures.value ∙ ap head (grind only (way.deref-in-Key.ensures.value)) in
+        let made : way.code.result ≡ code key (head header.stanzas) = way.code.ensures.value ∙ ap (code key) text in
+        let read : way.deref-in-Key-3.result.now ≡ header.code = grind only (way.deref-in-Key-3.ensures.value) in
+        subst Answer (sym way.value-is)
+          ((allowed, ours, sym read ∙ sym (way.is_same.ensures.value.0 way.if-is_same.is) ∙ made), within)
+      | inr (inl way) ↦
+        let key = way.in-Key.field-0 in
+        let ours = searched (Key key) way.in-Key.is in
+        let text : way.deref-in-Key-2.result.now ≡ head header.stanzas =
+          grind only (way.deref-in-Key-2.ensures.value) ∙ way.head.ensures.value ∙ ap head (grind only (way.deref-in-Key.ensures.value)) in
+        let made : way.code.result ≡ code key (head header.stanzas) = way.code.ensures.value ∙ ap (code key) text in
+        let read : way.deref-in-Key-3.result.now ≡ header.code = grind only (way.deref-in-Key-3.ensures.value) in
+        subst Answer (sym way.value-is) (λ _ other is.
+          let same = one_key identities header.stanzas other key is.1 ours in
+          let fits : way.code.result ≡ way.deref-in-Key-3.result.now =
+            made ∙ ap (λ k. code k (head header.stanzas)) (sym same) ∙ sym is.2 ∙ sym read in
+          cc only (way.if-is_same.is, way.is_same.ensures.value.1 fits))
+      | inr (inr (inl way)) ↦
+        let none_opens = searched NotOurs way.in-NotOurs.is in
+        subst Answer (sym way.value-is) (λ _ key is. no_key_for identities header.stanzas none_opens key is.1)
+      | inr (inr (inr way)) ↦
+        let weak = searched Weak way.in-Weak.is in
+        subst Answer (sym way.value-is) (λ _ key is. weak.1 key is.1) ]
+
+-- ---- Writing
+
+pub sealing-draw-io-loop-drawn-preserved {𝓁} : sealing-draw-io-loop-drawn-preserved-goal {𝓁}
+sealing-draw-io-loop-drawn-preserved known =
+    let one = known.random_key.ensures.io known.in_ok-random_key.field-0 known.in_ok-random_key.is in
+    let before = known.loop-drawn.invariant in
+    (subst (λ l. AreDrawn l known.io.old known.random_key.io) (sym known.push.ensures.value)
+      (drawn-after known.loop-drawn.drawn [ known.in_ok-random_key.field-0 ] known.io.old known.loop-drawn.io known.random_key.io before.0 one),
+     ap length known.push.ensures.value ∙ length-append known.loop-drawn.drawn [ known.in_ok-random_key.field-0 ]
+     ∙ (let next : length known.loop-drawn.drawn + 1 ≡ (known.loop-drawn.for-counter + 1) % 2 ^ 64 =
+          omega only (before.1, before.2, known.loop-drawn-test.is, subst (λ s. known.args.count < s) known.wide_words.address_space known.ranges.count) in
+        next ∙ ap (λ s. (known.loop-drawn.for-counter + 1) % s) (sym known.wide_words.address_space)), before.2)
+
+pub sealing-for_keys-returns-clause-wrapped {𝓁} : sealing-for_keys-returns-clause-wrapped-goal {𝓁}
+sealing-for_keys-returns-clause-wrapped known stanzas is =
+    let keys = known.args.keys.now in
+    let drawn = known.args.drawn.now in
+    let at = known.loop-i.i in
+    let some : length keys ≢ 0 = grind only (known.if-is_empty.is, known.is_empty.ensures.value) in
+    let past : length keys ≤ at = omega only (known.loop-i-test.is, known.len-2.ensures.value) in
+    let all = known.loop-i.invariant.0 [] (subst (λ l. AreForKeys l (drop at drawn) known.args.file_key.now []) (sym (all_dropped at keys past)) tt) in
+    let same : known.loop-i.stanzas ≡ stanzas = cc only is in
+    (subst (AreForKeys keys drawn known.args.file_key.now) (append-nil known.loop-i.stanzas ∙ same) all,
+     (λ none. some (omega only (past, known.loop-i.invariant.2, ap length (same ∙ none)))),
+     subst AreStanzas same known.loop-i.invariant.1)
+
+pub sealing-for_keys-loop-i-preserved {𝓁} : sealing-for_keys-loop-i-preserved-goal {𝓁}
+sealing-for_keys-loop-i-preserved known =
+    let keys = known.args.keys.now in
+    let drawn = known.args.drawn.now in
+    let file_key = known.args.file_key.now in
+    let at = known.loop-i.i in
+    let key = known.element-keys.value in
+    let secret = known.element-drawn.value in
+    let stanza = known.in-Some.field-0 in
+    let before = known.loop-i.invariant in
+    let wraps = subst (WrapsForKey key secret file_key) known.in-Some.is known.wrap_for_key-stanza.ensures.value in
+    let next : (at + 1) % address_space known.target ≡ suc at =
+      ap (λ s. (at + 1) % s) known.wide_words.address_space
+      ∙ omega only (known.loop-i-test.is, subst (λ s. known.len-2.result < s) known.wide_words.address_space known.len-2.range)
+      in
+    let pushed : known.borrow-push.new ≡ known.loop-i.stanzas ++ [ stanza ] = known.push.ensures.value in
+    let is_stanza : AreStanzas [ stanza ] =
+      ((subst IsStanza (sym wraps.1)
+         ((λ none. cc only none), share_arguments (public_key secret) (length-x25519 secret rfc.basepoint),
+          subst (λ s. AreBytes s.body) wraps.1 known.ranges-stanza.stanza-body-facts.1)), tt) in
+    ((λ rest are.
+       let from_here : AreForKeys (drop at keys) (drop at drawn) file_key (stanza ∷ rest) =
+         subst (λ l. AreForKeys l (drop at drawn) file_key (stanza ∷ rest)) (sym (next_of keys at key known.element-keys.is))
+           (subst (λ l. AreForKeys (key ∷ drop (suc at) keys) l file_key (stanza ∷ rest)) (sym (next_of drawn at secret known.element-drawn.is))
+             (wraps.0, wraps.1, subst (λ n. AreForKeys (drop n keys) (drop n drawn) file_key rest) next are)) in
+       subst (AreForKeys keys drawn file_key)
+         (sym (append_assoc known.loop-i.stanzas [ stanza ] rest) ∙ ap (λ l. l ++ rest) (sym pushed)) (before.0 (stanza ∷ rest) from_here)),
+     subst AreStanzas (sym pushed) (and_one_more known.loop-i.stanzas stanza before.1 is_stanza),
+     ap length pushed ∙ length-append known.loop-i.stanzas [ stanza ] ∙ omega only (before.2, next))
+
+pub sealing-begin-returns-clause-begun {𝓁} : sealing-begin-returns-clause-begun-goal {𝓁}
+sealing-begin-returns-clause-begun known made is content =
+    let recipients = known.args.recipients.now in
+    let drawn = known.args.drawn.now in
+    let first = known.element-drawn.value in
+    let second = known.element-drawn-2.value in
+    let others = known.index.result.now in
+    let stanzas = known.in_ok-stanzas.field-0 in
+    let file_key = take 16 first in
+    let nonce = take 16 second in
+    let wraps = known.wrap_all-stanzas.ensures.wrapped stanzas known.in_ok-stanzas.is in
+    let front : known.head-start.result ≡ head stanzas =
+      known.head-start.ensures.value ∙ ap head (grind only (known.deref.ensures.value)) in
+    let made_of : known.deref-2.result.now ≡ head stanzas = grind only (known.deref-2.ensures.value) ∙ front in
+    let mac = known.code-code.result in
+    let is_code : mac ≡ code file_key (head stanzas) =
+      known.code-code.ensures.value ∙ (λ i. code (known.half.ensures.value i) (made_of i)) in
+    let header : Header = record { stanzas = stanzas; code = mac } in
+    let closed : known.borrow-push-2.new ≡ whole header =
+      header_text stanzas mac _ _ _ _ _ front known.push.ensures.value (known.as_bytes.ensures.same ∙ known.to_base64.ensures.value)
+        (equal_appends known.extend_from_slice.ensures.value) known.push-2.ensures.value in
+    let start : known.borrow-extend_from_slice-2.new ≡ whole header ++ nonce =
+      equal_appends known.extend_from_slice-2.ensures.value ∙ (λ i. closed i ++ known.half-2.ensures.value i) in
+    let key : known.new.result.key ≡ payload_key file_key nonce =
+      known.new.ensures.value.0 ∙ known.payload_key.ensures.value
+      ∙ (λ i. payload_key (known.half.ensures.value i) (known.half-2.ensures.value i)) in
+    let content_sealed : (content : List ℕ) → payload.to_seal known.new.result content ≡ payload.sealed (payload_key file_key nonce) 0 (payload.cut content) =
+      λ content i. payload.sealed (key i) (known.new.ensures.value.1 i) (payload.cut (known.new.ensures.value.2 i ++ content)) in
+    let file : (content : List ℕ) → known.borrow-extend_from_slice-2.new ++ payload.to_seal known.new.result content
+          ≡ whole header ++ (nonce ++ payload.sealed (payload_key file_key nonce) 0 (payload.cut content)) =
+      λ content. (λ i. start i ++ content_sealed content i) ∙ append_assoc (whole header) nonce _ in
+    let all : drawn ≡ first ∷ second ∷ others =
+      next_of drawn 0 first known.element-drawn.is ∙ ap (λ l. first ∷ l) (next_of drawn 1 second known.element-drawn-2.is
+        ∙ ap (λ l. second ∷ l) (sym (grind only (known.index.ensures.value)))) in
+    let ours = subst (λ k. AreFor recipients others k stanzas) known.half.ensures.value wraps.0 in
+    let short : length (whole header) ≤ 2097152 = omega only (known.if-len-gt2097152.is, known.len.ensures.value, ap length closed) in
+    subst (λ (m : Sealer × List ℕ). IsBegun recipients drawn m.0.pieces m.1) {x = (record { pieces = known.new.result }, known.borrow-extend_from_slice-2.new)}
+      (cc only is)
+      (λ content. (first, second, others, header, all, known.ranges-drawn.value-length, known.ranges-drawn-2.value-length,
+        (wraps.1, wraps.2, known.code-code.range-length, known.code-code.range-items), short, ours, is_code, file content)) content
+
+pub sealing-begin-returns-then-len-gt2097152-clause-refused {𝓁} : sealing-begin-returns-then-len-gt2097152-clause-refused-goal {𝓁}
+sealing-begin-returns-then-len-gt2097152-clause-refused known why is =
+    let recipients = known.args.recipients.now in
+    let stanzas = known.in_ok-stanzas.field-0 in
+    let mac = known.code-code.result in
+    let header : Header = record { stanzas = stanzas; code = mac } in
+    let front : known.head-start.result ≡ head stanzas =
+      known.head-start.ensures.value ∙ ap head (grind only (known.deref.ensures.value)) in
+    let closed : known.borrow-push-2.new ≡ whole header =
+      header_text stanzas mac _ _ _ _ _ front known.push.ensures.value (known.as_bytes.ensures.same ∙ known.to_base64.ensures.value)
+        (equal_appends known.extend_from_slice.ensures.value) known.push-2.ensures.value in
+    let long : 2097152 < length (whole header) =
+      omega only (known.if-len-gt2097152.is, known.len.ensures.value, ap length closed) in
+    let wraps = known.wrap_all-stanzas.ensures.wrapped stanzas known.in_ok-stanzas.is in
+    subst (IsWhy recipients) {x = TooMany} (cc only is) (known.index.result.now, known.half.result, header, wraps.0, long)
+
+pub sealing-wrap_all-returns-clause-wrapped {𝓁} : sealing-wrap_all-returns-clause-wrapped-goal {𝓁}
+sealing-wrap_all-returns-clause-wrapped known stanzas is =
+    let drawn = known.args.drawn.now in
+    let file_key = known.args.file_key.now in
+    let Good = λ (recipients : Recipients). AreFor recipients drawn file_key stanzas × (stanzas ≢ []) × AreStanzas stanzas in
+    elim known.match-recipients.branch [
+      | inl way ↦
+        let same : way.deref.result.now ≡ way.in-Keys.field-0 = grind only (way.deref.ensures.value) in
+        subst Good (sym way.in-Keys.is)
+          (subst (λ keys. Good (Keys keys)) same (way.for_keys.ensures.wrapped stanzas (sym way.value-is ∙ is)))
+      | inr way ↦
+        let salt = way.element-drawn.value in
+        let passphrase = way.in-Passphrase.passphrase in
+        let work = way.in-Passphrase.work in
+        let half = way.half.result in
+        let full : length salt ≡ 32 = way.ranges-drawn.value-length in
+        let one : length drawn ≡ 1 = known.requires ∙ ap recipients_of way.in-Passphrase.is in
+        let only : drawn ≡ [ salt ] =
+          next_of drawn 0 salt way.element-drawn.is ∙ ap (λ l. salt ∷ l) (all_dropped 1 drawn (omega only one)) in
+        let made : way.wrap_with_passphrase.result ≡ for_passphrase passphrase (take 16 salt) work file_key =
+          way.wrap_with_passphrase.ensures.value
+          ∙ (λ i. for_passphrase (way.deref-in-Passphrase.ensures.value i) (way.half.ensures.value i) work file_key) in
+        let all : stanzas ≡ [ way.wrap_with_passphrase.result ] =
+          sym (cc only (is, way.value-is)) ∙ way.push.ensures.value
+          ∙ ap (λ l. l ++ [ way.wrap_with_passphrase.result ]) way.with_capacity-stanzas.ensures.value in
+        let salted = subst (λ l. AreArguments [ SALT, to_base64 l, decimal work ]) way.half.ensures.value
+          (salt_arguments half work way.half.range-length (omega only way.if-work-gt24.is)) in
+        let is_stanza : IsStanza way.wrap_with_passphrase.result =
+          subst IsStanza (sym made) ((λ none. cc only none), salted,
+            subst (λ s. AreBytes s.body) made way.wrap_with_passphrase.range-body-facts.1) in
+        subst Good (sym way.in-Passphrase.is)
+          ((salt, only, full, way.ranges-drawn.value-items, omega only way.if-work-eq0.is, way.if-work-gt24.is, all ∙ ap (λ s. [ s ]) made),
+           (λ none. cc only (none, all)), subst AreStanzas (sym all) (is_stanza, tt)) ]

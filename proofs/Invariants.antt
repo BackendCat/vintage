@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Rattle.vintage.crate.given use opening-find_end-given, sealing-draw-given, sealing-draw-io-given, sealing-for_keys-given
+from Rattle.vintage.specs use AreDrawn, AreForKeys, AreStanzas
+from Rattle.header.types use Stanza
+from native.List use drop, length
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub sealing-draw {𝓁} : sealing-draw-given {𝓁, _}
+sealing-draw = record { loop-drawn = λ now. (length now.drawn ≡ now.for-counter) × (now.for-end ≡ now.args.count) }
+
+abbrev pub sealing-draw-io {𝓁} : sealing-draw-io-given {𝓁, _}
+sealing-draw-io = record {
+  loop-drawn = λ now.
+      AreDrawn now.drawn now.io.old now.io.now × (length now.drawn ≡ now.for-counter) × (now.for-end ≡ now.args.count);
+}
+
+-- What is wrapped for the keys that are left can be put behind what was wrapped.
+abbrev pub sealing-for_keys {𝓁} : sealing-for_keys-given {𝓁, _}
+sealing-for_keys = record {
+  loop-i = λ now.
+      ((rest : List Stanza) → AreForKeys (drop now.i now.keys.now) (drop now.i now.drawn.now) now.file_key.now rest
+        → AreForKeys now.keys.now now.drawn.now now.file_key.now (now.stanzas ++ rest))
+      × AreStanzas now.stanzas × (length now.stanzas ≡ now.i);
+}

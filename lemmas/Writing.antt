@@ -1,0 +1,37 @@
+-- The stanzas of a file, one for each recipient.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.header.specs use head, header, to_base64
+from Rattle.header.types use Stanza
+from Rattle.recipients.specs use for_key
+from Rattle.vintage.specs use AreForKeys, AreStanzas
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from native.List use drop, get_elem?, length, replicate
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub and_one_more : (stanzas : List Stanza) (one : Stanza) → AreStanzas stanzas → AreStanzas [ one ] → AreStanzas (stanzas ++ [ one ])
+and_one_more [] one _ is = is
+and_one_more (first ∷ rest) one are is = (are.0, and_one_more rest one are.1 is)
+
+pub next_of : {A : Type 0} (l : List A) (i : ℕ) (x : A) → get_elem? l i ≡ some x → drop i l ≡ x ∷ drop (suc i) l
+next_of [] i x found = absurd (cc only found)
+next_of (y ∷ l) zero x found = λ i. (let same : y ≡ x = cc only found in same) i ∷ l
+next_of (y ∷ l) (suc i) x found = next_of l i x found
+
+pub all_dropped : {A : Type 0} (n : ℕ) (l : List A) → length l ≤ n → drop n l ≡ []
+all_dropped zero [] _ = refl
+all_dropped zero (_ ∷ l) short = absurd (omega short)
+all_dropped (suc n) [] _ = refl
+all_dropped (suc n) (_ ∷ l) short = all_dropped n l (omega short)
+
+-- The code goes behind the head in three steps.
+pub header_text : (stanzas : List Stanza) (code front spaced symbols coded ended : List ℕ) → front ≡ head stanzas
+    → spaced ≡ front ++ [ 32 ] → symbols ≡ to_base64 code → coded ≡ spaced ++ symbols → ended ≡ coded ++ [ 10 ]
+    → ended ≡ header stanzas code
+header_text stanzas code front spaced symbols coded ended is_front is_spaced is_symbols is_coded is_ended =
+    is_ended
+    ∙ ap (λ l. l ++ [ 10 ]) (is_coded ∙ (λ i. (is_spaced ∙ ap (λ l. l ++ [ 32 ]) is_front) i ++ is_symbols i)
+        ∙ append_assoc (head stanzas) [ 32 ] (to_base64 code))

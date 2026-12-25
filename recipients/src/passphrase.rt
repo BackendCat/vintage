@@ -27,17 +27,11 @@ pub fn wrap_with_passphrase(passphrase: &[u8], salt: &[u8; 16], work: u8, file_k
     Stanza { arguments, body }
 }
 
-pub(crate) fn unwrap(passphrase: &[u8], stanza: &Stanza, most_work: u8) -> Unwrapped
-    requires { most_work ≤ 24 }
-    ensures { specs.UnwrapsWithPassphrase passphrase.now most_work stanza.now result }
+pub(crate) fn unwrap(passphrase: &[u8], stanza: &Stanza) -> Unwrapped
+    requires { specs.IsWithin 24 [ stanza.now ] }
+    ensures { specs.UnwrapsWithPassphrase passphrase.now stanza.now result }
 {
     let Some(salt) = salt_of(stanza) else { return Unwrapped::NotOurs };
-    if stanza.body.len() != 32 {
-        return Unwrapped::NotOurs;
-    }
-    if salt.work > most_work {
-        return Unwrapped::TooCostly(salt.work);
-    }
     match unwrap_body(&stretched(passphrase, &salt), &stanza.body) {
         Some(key) => Unwrapped::Key(key),
         None => Unwrapped::NotOurs,

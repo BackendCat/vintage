@@ -5,7 +5,8 @@
 
 use matrix_encoding::{from_base64_bytes, to_base64};
 
-const VERSION: [u8; 22] = *b"age-encryption.org/v1\n";
+/// What each file begins with.
+pub const VERSION: [u8; 22] = *b"age-encryption.org/v1\n";
 
 #[derive(Drop)]
 pub struct Stanza {

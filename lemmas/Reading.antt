@@ -1,0 +1,149 @@
+-- How the parts of the reader fit together.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.header.specs use IsHeader, Reads, whole
+from Rattle.header.types use Broken, Cut, Header
+from Rattle.payload.specs use IsSealed
+from Rattle.recipients.specs use IsWithin
+from Rattle.recipients.specs.Lemmas.Keys use one_key
+from Rattle.recipients.types use Identity
+from Rattle.vintage.specs use Begins, GoesOn, HasKey, IsHeaderFor, IsReadable, code, payload_key
+from Rattle.vintage.types use opening-Refused as Refused
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleOwnership.References use RefValue
+from native.List use drop, length, length-append, length-drop, take, take-append-drop, take_left, drop_left
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌↔◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Lists
+
+pub front_of : (a b c d : List ℕ) → a ++ b ≡ c ++ d → length c ≤ length a → (rest : List ℕ) × (a ≡ c ++ rest)
+front_of a b [] d _ _ = (a, refl)
+front_of [] b (y ∷ c) d _ short = absurd (omega short)
+front_of (x ∷ a) b (y ∷ c) d same short =
+    let first : x ≡ y = cc only same in
+    let next = front_of a b c d (cc only same) (omega short) in
+    (next.0, λ i. first i ∷ next.1 i)
+
+pub two_fronts : (a b c d : List ℕ) → length a ≡ length c → a ++ b ≡ c ++ d → (a ≡ c) × (b ≡ d)
+two_fronts [] b [] d _ same = (refl, same)
+two_fronts [] b (y ∷ c) d size _ = absurd (omega size)
+two_fronts (x ∷ a) b [] d size _ = absurd (omega size)
+two_fronts (x ∷ a) b (y ∷ c) d size same =
+    let first : x ≡ y = cc only same in
+    let next = two_fronts a b c d (omega size) (cc only same) in
+    ((λ i. first i ∷ next.0 i), next.1)
+
+-- ---- One part behind another
+
+pub through : {A : Type 0} (Before Middle : (more content : List ℕ) → Type 0) (After : A → (more content : List ℕ) → Type 0)
+    → ((more content : List ℕ) → Before more content ↔ Middle more content)
+    → (it : Result (A × List ℕ) Refused) → GoesOn Middle After it → GoesOn Before After it
+through Before Middle After same (Ok it) goes =
+    ((λ more content is. goes.0 more content ((same more content).0 is)),
+     λ more rest is. (same more (it.1 ++ rest)).1 (goes.1 more rest is))
+through Before Middle After same (Err _) goes = λ more content is. goes more content ((same more content).0 is)
+
+-- The end behind what came out before.
+pub ended : {A : Type 0} (Before : (more content : List ℕ) → Type 0) (After : A → (more content : List ℕ) → Type 0)
+    (after : A) (given last : List ℕ) → GoesOn Before After (Ok (after, given))
+    → ((other : List ℕ) → (last ≡ other) ↔ After after [] other)
+    → (content : List ℕ) → (given ++ last ≡ content) ↔ Before [] content
+ended Before After after given last goes only content =
+    ((λ is. subst (Before []) is (goes.1 [] last ((only last).0 refl))),
+     λ is. let left = goes.0 [] content is in ap (λ l. given ++ l) ((only left.0).1 left.2) ∙ sym left.1)
+
+pub never_ends : {A : Type 0} (Before : (more content : List ℕ) → Type 0) (After : A → (more content : List ℕ) → Type 0)
+    (after : A) (given : List ℕ) → GoesOn Before After (Ok (after, given))
+    → ((other : List ℕ) → After after [] other → ⊥)
+    → (content : List ℕ) → Before [] content → ⊥
+never_ends Before After after given goes never content is = let left = goes.0 [] content is in never left.0 left.2
+
+-- ---- The header
+
+-- What was read is the header of each readable file that begins like this, and the nonce follows.
+start_of : (identities : List Identity) (most : ℕ) (text : List ℕ) (header : Header) (rest : RefValue (List ℕ))
+    → Reads IsHeader whole text (Ok (header, rest))
+    → (more content : List ℕ) → IsReadable identities most (text ++ more) content
+    → (file_key nonce pieces : List ℕ) × IsHeaderFor identities header file_key × (length nonce ≡ 16)
+      × IsSealed (payload_key file_key nonce) 0 pieces content × (rest.now ++ more ≡ nonce ++ pieces)
+      × (length (whole header) ≤ 2097152) × IsWithin most header.stanzas
+start_of identities most text header rest read more content
+    ((other, file_key, nonce, pieces, is_header, for_us, sixteen, sealed, is_file), cheap) =
+    let same = read.2 other more (nonce ++ pieces) is_header is_file in
+    let cost = cheap other (nonce ++ pieces) is_header is_file in
+    (file_key, nonce, pieces, subst (λ h. IsHeaderFor identities h file_key) same.0 for_us, sixteen, sealed, sym same.1,
+     subst (λ h. length (whole h) ≤ 2097152) same.0 cost.0, subst (λ h. IsWithin most h.stanzas) same.0 cost.1)
+
+pub begun : (identities : List Identity) (most : ℕ) (text : List ℕ) (header : Header) (rest : RefValue (List ℕ)) (file_key : List ℕ)
+    → Reads IsHeader whole text (Ok (header, rest)) → 16 ≤ length rest.now
+    → length text - length rest.now ≤ 2097152
+    → HasKey identities most header (Ok file_key)
+    → (more content : List ℕ)
+    → IsReadable identities most (text ++ more) content
+      ↔ IsSealed (payload_key file_key (take 16 rest.now)) 0 (drop 16 rest.now ++ more) content
+begun identities most text header rest file_key read enough short key more content =
+    let nonce = take 16 rest.now in
+    let behind = drop 16 rest.now in
+    let halves : rest.now ≡ nonce ++ behind = sym (take-append-drop 16 rest.now) in
+    let sixteen : length nonce ≡ 16 =
+      omega (ap length halves, length-append nonce behind, length-drop 16 rest.now, enough) in
+    ((λ is.
+       let it = start_of identities most text header rest read more content is in
+       let cut = two_fronts nonce (behind ++ more) it.1 it.2 (sixteen ∙ sym it.4)
+         (sym (append_assoc nonce behind more) ∙ ap (λ l. l ++ more) (sym halves) ∙ it.6) in
+       let same_key = one_key identities header.stanzas it.0 file_key it.3.1 key.0.1 in
+       subst (λ l. IsSealed (payload_key file_key nonce) 0 l content) (sym cut.1)
+         (subst (λ k. IsSealed (payload_key k nonce) 0 it.2 content) same_key
+           (subst (λ n. IsSealed (payload_key it.0 n) 0 it.2 content) (sym cut.0) it.5))),
+     λ sealed.
+       let whole_text : text ++ more ≡ whole header ++ (nonce ++ (behind ++ more)) =
+         ap (λ l. l ++ more) (read.1 ∙ ap (λ l. whole header ++ l) halves)
+         ∙ append_assoc (whole header) (nonce ++ behind) more
+         ∙ ap (λ l. whole header ++ l) (append_assoc nonce behind more) in
+       ((header, file_key, nonce, behind ++ more, read.0, key.0, sixteen, sealed, whole_text),
+        λ other tail is_header is_text.
+          let same = read.2 other more tail is_header is_text in
+          (subst (λ h. length (whole h) ≤ 2097152) (sym same.0)
+            (omega (ap length read.1, length-append (whole header) rest.now, short)),
+           subst (λ h. IsWithin most h.stanzas) (sym same.0) key.1)))
+
+pub is_broken : (identities : List Identity) (most : ℕ) (text : List ℕ) → Reads IsHeader whole text (Err Broken)
+    → (more content : List ℕ) → IsReadable identities most (text ++ more) content → ⊥
+is_broken identities most text read more content ((other, _, nonce, pieces, is_header, _, _, _, is_file), _) =
+    read other more (nonce ++ pieces) is_header is_file
+
+pub is_cut : (identities : List Identity) (most : ℕ) (text : List ℕ) → Reads IsHeader whole text (Err Cut)
+    → Begins identities most text (Ok none)
+is_cut identities most text read header nonce rest is_header _ is = read header (nonce ++ rest) is_header is
+
+pub no_nonce : (identities : List Identity) (most : ℕ) (text : List ℕ) (header : Header) (rest : RefValue (List ℕ))
+    → Reads IsHeader whole text (Ok (header, rest)) → length rest.now < 16
+    → Begins identities most text (Ok none)
+no_nonce identities most text header rest read short other nonce tail is_header sixteen is =
+    let same = read.2 other [] (nonce ++ tail) is_header (append-nil text ∙ is) in
+    omega (ap length same.1, length-append nonce tail, sixteen, length-append rest.now [], short)
+
+pub long_header : (identities : List Identity) (most : ℕ) (text : List ℕ) (header : Header) (rest : RefValue (List ℕ))
+    → Reads IsHeader whole text (Ok (header, rest)) → 2097152 < length text - length rest.now
+    → (more content : List ℕ) → IsReadable identities most (text ++ more) content → ⊥
+long_header identities most text header rest read long more content is =
+    let it = start_of identities most text header rest read more content is in
+    omega (it.7, ap length read.1, length-append (whole header) rest.now, long)
+
+pub no_key : (identities : List Identity) (most : ℕ) (text : List ℕ) (header : Header) (rest : RefValue (List ℕ)) (why : Refused)
+    → Reads IsHeader whole text (Ok (header, rest)) → HasKey identities most header (Err why)
+    → (more content : List ℕ) → IsReadable identities most (text ++ more) content → ⊥
+no_key identities most text header rest why read never more content is =
+    let it = start_of identities most text header rest read more content is in never it.8 it.0 it.3
+
+pub too_long : (identities : List Identity) (most : ℕ) (text : List ℕ) → Begins identities most text (Ok none)
+    → 2097168 < length text → (more content : List ℕ) → IsReadable identities most (text ++ more) content → ⊥
+too_long identities most text not_yet long more content
+    ((header, _, nonce, pieces, is_header, _, sixteen, _, is_file), cheap) =
+    let small = cheap header (nonce ++ pieces) is_header is_file in
+    let front = front_of text more (whole header ++ nonce) pieces (is_file ∙ sym (append_assoc (whole header) nonce pieces))
+      (omega (small.0, sixteen, long, length-append (whole header) nonce)) in
+    not_yet header nonce front.0 is_header sixteen (front.1 ∙ append_assoc (whole header) nonce front.0)

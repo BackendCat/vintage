@@ -7,9 +7,9 @@ from Rattle.header.specs use to_base64
 from Rattle.header.specs.Lemmas.Spelling use same_base64
 from Rattle.header.types use Stanza
 from Rattle.recipients.specs use
-    AreAllowed, Finds, IsAllowed, IsKeyFor, IsKeyOf, IsSalt, IsShare, NoneOpens, Opens, OpensNone, OpensWithPassphrase,
+    AreAllowed, Finds, IsAllowed, IsKeyFor, IsKeyOf, IsSalt, IsShare, IsWithin, NoneOpens, Opens, OpensNone, OpensWithPassphrase,
     OpensWithSecret, decimal, key_from_shared, public_key, stretched, wrapped
-from Rattle.recipients.types use Identity, Key, NotOurs, Passphrase, TooCostly, Unwrapped, Weak, X25519
+from Rattle.recipients.types use Identity, Key, NotOurs, Passphrase, Unwrapped, Weak, X25519
 use Rattle.rfc7748.specs.Rfc7748 as rfc
 from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -28,30 +28,28 @@ none_of_all : (identity : Identity) (stanza : Stanza) (rest : List Stanza) → O
 none_of_all (X25519 _) stanza rest one others = (one.0, one.1, others)
 none_of_all (Passphrase _) stanza rest one others = (one.0, others)
 
-pub found_here : (identity : Identity) (stanza : Stanza) (rest : List Stanza) (most : ℕ) (it : Unwrapped) → it ≢ NotOurs
-    → Finds (Opens identity stanza) (OpensNone identity [ stanza ]) most [ stanza ] it
-    → Finds (IsKeyOf identity (stanza ∷ rest)) (OpensNone identity (stanza ∷ rest)) most (stanza ∷ rest) it
-found_here identity stanza rest most (Key key) _ is = inl is
-found_here identity stanza rest most NotOurs other _ = absurd (other refl)
-found_here identity stanza rest most Weak _ is =
+pub found_here : (identity : Identity) (stanza : Stanza) (rest : List Stanza) (it : Unwrapped) → it ≢ NotOurs
+    → Finds (Opens identity stanza) (OpensNone identity [ stanza ]) it
+    → Finds (IsKeyOf identity (stanza ∷ rest)) (OpensNone identity (stanza ∷ rest)) it
+found_here identity stanza rest (Key key) _ is = inl is
+found_here identity stanza rest NotOurs other _ = absurd (other refl)
+found_here identity stanza rest Weak _ is =
     ((λ none. is.0 (none_of_more identity stanza rest none).0),
      λ key key_is. elim key_is [ inl opens ↦ is.1 key opens | inr later ↦ is.0 later.0 ])
-found_here identity stanza rest most (TooCostly _) _ is = λ within. is (within.0, tt)
 
-pub found_later : (identity : Identity) (stanza : Stanza) (rest : List Stanza) (most : ℕ) (it : Unwrapped)
+pub found_later : (identity : Identity) (stanza : Stanza) (rest : List Stanza) (it : Unwrapped)
     → OpensNone identity [ stanza ]
-    → Finds (IsKeyOf identity rest) (OpensNone identity rest) most rest it
-    → Finds (IsKeyOf identity (stanza ∷ rest)) (OpensNone identity (stanza ∷ rest)) most (stanza ∷ rest) it
-found_later identity stanza rest most (Key key) none is = inr (none, is)
-found_later identity stanza rest most NotOurs none is = none_of_all identity stanza rest none is
-found_later identity stanza rest most Weak none is =
+    → Finds (IsKeyOf identity rest) (OpensNone identity rest) it
+    → Finds (IsKeyOf identity (stanza ∷ rest)) (OpensNone identity (stanza ∷ rest)) it
+found_later identity stanza rest (Key key) none is = inr (none, is)
+found_later identity stanza rest NotOurs none is = none_of_all identity stanza rest none is
+found_later identity stanza rest Weak none is =
     ((λ all. is.0 (none_of_more identity stanza rest all).1),
      λ key key_is. elim key_is [ inl opens ↦ no_key identity none key opens | inr later ↦ is.1 key later.1 ])
   where
     no_key : (identity : Identity) → OpensNone identity [ stanza ] → (key : List ℕ) → Opens identity stanza key → ⊥
     no_key (X25519 _) none key opens = none.0 key opens
     no_key (Passphrase _) none key opens = none.0 key opens
-found_later identity stanza rest most (TooCostly _) none is = λ within. is within.1
 
 no_key_of : (identity : Identity) (stanzas : List Stanza) → OpensNone identity stanzas → (key : List ℕ) → IsKeyOf identity stanzas key → ⊥
 no_key_of identity [] _ key is = is
@@ -60,25 +58,23 @@ no_key_of (Passphrase _) (stanza ∷ rest) none key (inl opens) = none.0 key ope
 no_key_of (X25519 it) (stanza ∷ rest) none key (inr later) = no_key_of (X25519 it) rest none.2 key later.1
 no_key_of (Passphrase it) (stanza ∷ rest) none key (inr later) = no_key_of (Passphrase it) rest none.1 key later.1
 
-pub found_by_first : (identity : Identity) (rest : List Identity) (stanzas : List Stanza) (most : ℕ) (it : Unwrapped) → it ≢ NotOurs
-    → Finds (IsKeyOf identity stanzas) (OpensNone identity stanzas) most stanzas it
-    → Finds (IsKeyFor (identity ∷ rest) stanzas) (NoneOpens (identity ∷ rest) stanzas) most stanzas it
-found_by_first identity rest stanzas most (Key key) _ is = inl is
-found_by_first identity rest stanzas most NotOurs other _ = absurd (other refl)
-found_by_first identity rest stanzas most Weak _ is =
+pub found_by_first : (identity : Identity) (rest : List Identity) (stanzas : List Stanza) (it : Unwrapped) → it ≢ NotOurs
+    → Finds (IsKeyOf identity stanzas) (OpensNone identity stanzas) it
+    → Finds (IsKeyFor (identity ∷ rest) stanzas) (NoneOpens (identity ∷ rest) stanzas) it
+found_by_first identity rest stanzas (Key key) _ is = inl is
+found_by_first identity rest stanzas NotOurs other _ = absurd (other refl)
+found_by_first identity rest stanzas Weak _ is =
     ((λ none. is.0 none.0), λ key key_is. elim key_is [ inl opens ↦ is.1 key opens | inr later ↦ is.0 later.0 ])
-found_by_first identity rest stanzas most (TooCostly _) _ is = is
 
-pub found_by_other : (identity : Identity) (rest : List Identity) (stanzas : List Stanza) (most : ℕ) (it : Unwrapped)
+pub found_by_other : (identity : Identity) (rest : List Identity) (stanzas : List Stanza) (it : Unwrapped)
     → OpensNone identity stanzas
-    → Finds (IsKeyFor rest stanzas) (NoneOpens rest stanzas) most stanzas it
-    → Finds (IsKeyFor (identity ∷ rest) stanzas) (NoneOpens (identity ∷ rest) stanzas) most stanzas it
-found_by_other identity rest stanzas most (Key key) none is = inr (none, is)
-found_by_other identity rest stanzas most NotOurs none is = (none, is)
-found_by_other identity rest stanzas most Weak none is =
+    → Finds (IsKeyFor rest stanzas) (NoneOpens rest stanzas) it
+    → Finds (IsKeyFor (identity ∷ rest) stanzas) (NoneOpens (identity ∷ rest) stanzas) it
+found_by_other identity rest stanzas (Key key) none is = inr (none, is)
+found_by_other identity rest stanzas NotOurs none is = (none, is)
+found_by_other identity rest stanzas Weak none is =
     ((λ all. is.0 all.1),
      λ key key_is. elim key_is [ inl opens ↦ no_key_of identity stanzas none key opens | inr later ↦ is.1 key later.1 ])
-found_by_other identity rest stanzas most (TooCostly _) none is = is
 
 -- ---- One key
 
@@ -124,3 +120,10 @@ pub no_key_for : (identities : List Identity) (stanzas : List Stanza) → NoneOp
 no_key_for [] stanzas _ key is = is
 no_key_for (identity ∷ rest) stanzas none key (inl is) = no_key_of identity stanzas none.0 key is
 no_key_for (identity ∷ rest) stanzas none key (inr is) = no_key_for rest stanzas none.1 key is.1
+
+-- ---- Cost
+
+pub within_more : (few many : ℕ) (stanzas : List Stanza) → few ≤ many → IsWithin few stanzas → IsWithin many stanzas
+within_more few many [] _ _ = tt
+within_more few many (stanza ∷ rest) more within =
+    ((λ salt work is. omega (within.0 salt work is, more)), within_more few many rest more within.1)

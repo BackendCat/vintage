@@ -29,17 +29,15 @@ pub enum Unwrapped {
     NotOurs,
     /// Somebody made the stanza so that its secret is the same for everyone.
     Weak,
-    /// The passphrase would take 2 to the power of this many rounds.
-    TooCostly(u8),
 }
 
 /// The key of the file, by the first identity that opens a stanza, and the first stanza that it opens.
-pub fn file_key(identities: &[Identity], stanzas: &[Stanza], most_work: u8) -> Unwrapped
-    requires { most_work ≤ 24 }
-    ensures { specs.Finds (specs.IsKeyFor identities.now stanzas.now) (specs.NoneOpens identities.now stanzas.now) most_work stanzas.now result }
+pub fn file_key(identities: &[Identity], stanzas: &[Stanza]) -> Unwrapped
+    requires { specs.IsWithin 24 stanzas.now }
+    ensures { specs.Finds (specs.IsKeyFor identities.now stanzas.now) (specs.NoneOpens identities.now stanzas.now) result }
 {
     for identity in identities {
-        let unwrapped = unwrap_any(identity, stanzas, most_work);
+        let unwrapped = unwrap_any(identity, stanzas);
         if !matches!(unwrapped, Unwrapped::NotOurs) {
             return unwrapped;
         }
@@ -47,12 +45,12 @@ pub fn file_key(identities: &[Identity], stanzas: &[Stanza], most_work: u8) -> U
     Unwrapped::NotOurs
 }
 
-fn unwrap_any(identity: &Identity, stanzas: &[Stanza], most_work: u8) -> Unwrapped
-    requires { most_work ≤ 24 }
-    ensures { specs.Finds (specs.IsKeyOf identity.now stanzas.now) (specs.OpensNone identity.now stanzas.now) most_work stanzas.now result }
+fn unwrap_any(identity: &Identity, stanzas: &[Stanza]) -> Unwrapped
+    requires { specs.IsWithin 24 stanzas.now }
+    ensures { specs.Finds (specs.IsKeyOf identity.now stanzas.now) (specs.OpensNone identity.now stanzas.now) result }
 {
     for stanza in stanzas {
-        let unwrapped = unwrap(identity, stanza, most_work);
+        let unwrapped = unwrap(identity, stanza);
         if !matches!(unwrapped, Unwrapped::NotOurs) {
             return unwrapped;
         }
@@ -60,16 +58,29 @@ fn unwrap_any(identity: &Identity, stanzas: &[Stanza], most_work: u8) -> Unwrapp
     Unwrapped::NotOurs
 }
 
-fn unwrap(identity: &Identity, stanza: &Stanza, most_work: u8) -> Unwrapped
-    requires { most_work ≤ 24 }
+fn unwrap(identity: &Identity, stanza: &Stanza) -> Unwrapped
+    requires { specs.IsWithin 24 [ stanza.now ] }
     ensures {
-        specs.Finds (specs.Opens identity.now stanza.now) (specs.OpensNone identity.now [ stanza.now ]) most_work [ stanza.now ] result
+        specs.Finds (specs.Opens identity.now stanza.now) (specs.OpensNone identity.now [ stanza.now ]) result
     }
 {
     match identity {
         Identity::X25519(secret) => secret.unwrap(stanza),
-        Identity::Passphrase(passphrase) => passphrase::unwrap(passphrase, stanza, most_work),
+        Identity::Passphrase(passphrase) => passphrase::unwrap(passphrase, stanza),
     }
+}
+
+/// The work for a passphrase, as an exponent, if a stanza asks for more than `most_work`.
+pub fn work_beyond(most_work: u8, stanzas: &[Stanza]) -> Option<u8>
+    ensures none { result ≡ None → specs.IsWithin most_work stanzas.now }
+    ensures beyond { (work : _) → result ≡ Some work → specs.IsWithin most_work stanzas.now → ⊥ }
+{
+    for stanza in stanzas {
+        if let Some(salt) = passphrase::salt_of(stanza) && salt.work > most_work {
+            return Some(salt.work);
+        }
+    }
+    None
 }
 
 /// Whether the standard allows these stanzas in one header, for whomever they are.

@@ -49,7 +49,7 @@ fn tag(key: &[u8; 32], nonce: &[u8; 12], hidden: &[u8]) -> [u8; 16]
 ///
 /// Not inlined, so that a test can find its machine code.
 #[inline(never)]
-fn is_same(left: &[u8], right: &[u8]) -> bool
+pub fn is_same(left: &[u8], right: &[u8]) -> bool
     requires { length left.now ≡ length right.now }
     ensures { (result ≡ true) ↔ (left.now ≡ right.now) }
 {

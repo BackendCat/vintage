@@ -1,0 +1,209 @@
+//! Reading a file.
+
+use super::{LONGEST_HEADER, code, payload_key};
+use aead::is_same;
+use header::{Fault, Header, VERSION, head};
+use payload::Opening;
+use recipients::{HIGHEST_WORK, Identity, Unwrapped, are_allowed, file_key, work_beyond};
+
+/// Why a file was not opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// It does not begin as a file of this format does.
+    NotEncrypted,
+    /// The header breaks the format, or it was changed. Some other programs read a few of these files.
+    Header,
+    /// The header is longer than `LONGEST_HEADER`.
+    LongHeader,
+    /// None of the identities opens it: the file is for somebody else, or the passphrase is wrong.
+    NotForUs,
+    /// It holds a share that would make the secret the same for everyone.
+    WeakShare,
+    /// The passphrase takes 2 to the power of this many rounds, which is more than was allowed.
+    TooCostly(u8),
+    /// The key fits, but the header was changed after it was written.
+    ChangedHeader,
+    /// The content was changed, or its pieces are in another order.
+    Changed,
+    /// The end is missing.
+    Cut,
+    /// Something was added behind the end.
+    Longer,
+}
+
+/// The beginning of a content of which the end was not seen yet.
+///
+/// Each byte is right and in its place. But the file may have been cut, and only `Opener::finish` tells.
+#[derive(Drop)]
+pub struct Unfinished {
+    pub bytes: Vec<u8>,
+}
+
+/// Decrypts a file that comes in parts.
+///
+/// It can't be dropped: a program that asks neither `finish` whether the file was whole nor says `abandon` does not compile.
+pub struct Opener<'a> {
+    identities: &'a [Identity],
+    most_work: u8,
+    state: State,
+    ghost bounded: { most_work ≤ 24 },
+}
+
+#[derive(Drop)]
+enum State {
+    /// All that was read, as long as the header goes on. No line in front of `searched` ends it.
+    Front { held: Vec<u8>, searched: usize },
+    Content(Opening),
+}
+
+impl<'a> Opener<'a> {
+    /// A passphrase that takes more than 2 to the power of `most_work` rounds of scrypt is refused. Each of them takes 1 KiB
+    /// of memory. More than `HIGHEST_WORK` is never allowed.
+    pub fn new(identities: &'a [Identity], most_work: u8) -> Opener<'a>
+        ensures { specs.IsNew identities.now most_work result }
+    {
+        let state = State::Front { held: Vec::new(), searched: 0 };
+        Opener { identities, most_work: most_work.min(HIGHEST_WORK), state }
+    }
+
+    /// The next part of the content, as far as it is sure. After a refusal nothing that follows could make the file good.
+    pub fn push(self, part: &[u8]) -> Result<(Opener<'a>, Unfinished), Refused>
+        ensures { specs.Opens self part.now result }
+    {
+        let Opener { identities, most_work, state } = self;
+        let (state, bytes) = match state {
+            State::Content(opening) => match opening.push(part) {
+                Ok((opening, bytes)) => (State::Content(opening), bytes),
+                Err(fault) => return Err(why(fault)),
+            },
+            State::Front { mut held, searched } => {
+                held.extend_from_slice(part);
+                more_header(identities, most_work, held, searched)?
+            }
+        };
+        Ok((Opener { identities, most_work, state }, Unfinished { bytes }))
+    }
+
+    /// The end of the content. Only now is it known that the file is whole.
+    pub fn finish(self) -> Result<Vec<u8>, Refused>
+        ensures { (last : _) → (result ≡ Ok last) ↔ specs.IsLeft self [] last }
+    {
+        let Opener { identities, most_work, state } = self;
+        match state {
+            State::Content(opening) => last_content(opening),
+            State::Front { held, .. } => {
+                let Some((opening, mut content)) = begin(identities, most_work, &held)? else { return Err(Refused::Cut) };
+                content.extend_from_slice(&last_content(opening)?);
+                Ok(content)
+            }
+        }
+    }
+
+    /// For a program that no longer wants the file. What it got so far may be the beginning of a file that was cut.
+    pub fn abandon(self) {
+        let Opener { state, .. } = self;
+        drop(state);
+    }
+}
+
+/// The content of a file that is given whole. Nothing comes out of one that isn't good to its end.
+pub fn decrypt(file: &[u8], identities: &[Identity], most_work: u8) -> Result<Vec<u8>, Refused>
+    ensures { (content : _) → (result ≡ Ok content) ↔ specs.IsReadable identities.now (min most_work 24) file.now content }
+{
+    let (opener, Unfinished { mut bytes }) = Opener::new(identities, most_work).push(file)?;
+    bytes.extend_from_slice(&opener.finish()?);
+    Ok(bytes)
+}
+
+fn more_header(identities: &[Identity], most_work: u8, held: Vec<u8>, searched: usize) -> Result<(State, Vec<u8>), Refused>
+    requires { most_work ≤ 24 }
+    ensures { specs.GoesOn (λ more content. specs.IsReadable identities.now most_work (held ++ more) content) (specs.IsLeftIn identities.now most_work) result }
+{
+    // Without this, a long header that comes in small parts would be read again for each of them.
+    let is_long = held.len() > LONGEST_HEADER + 16;
+    let end = find_end(&held, searched);
+    if end.is_some() || is_long {
+        if let Some((opening, content)) = begin(identities, most_work, &held)? {
+            return Ok((State::Content(opening), content));
+        }
+        if is_long {
+            return Err(Refused::LongHeader);
+        }
+    }
+    let searched = end.unwrap_or(held.len().saturating_sub(3));
+    Ok((State::Front { held, searched }, Vec::new()))
+}
+
+fn last_content(opening: Opening) -> Result<Vec<u8>, Refused>
+    ensures { (last : _) → (result ≡ Ok last) ↔ specs.payload.IsLeft opening [] last }
+{
+    match opening.finish() {
+        Ok(last) => Ok(last),
+        Err(fault) => Err(why(fault)),
+    }
+}
+
+fn why(fault: payload::Fault) -> Refused {
+    match fault {
+        payload::Fault::Cut => Refused::Cut,
+        payload::Fault::Longer => Refused::Longer,
+        payload::Fault::Damaged => Refused::Changed,
+    }
+}
+
+/// Where the line begins that ends a header, or rather the end of the line before it.
+fn find_end(text: &[u8], from: usize) -> Option<usize> {
+    for at in from..text.len() {
+        if text[at..].starts_with(b"\n---") {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// The pieces, and what is sure of their content. `None` if the header and the nonce behind it are not whole yet.
+fn begin(identities: &[Identity], most_work: u8, text: &[u8]) -> Result<Option<(Opening, Vec<u8>)>, Refused>
+    requires { most_work ≤ 24 }
+    ensures { specs.Begins identities.now most_work text.now result }
+{
+    let (header, rest) = match header::read(text) {
+        Ok(it) => it,
+        Err(Fault::Cut) => return Ok(None),
+        Err(Fault::Broken) => {
+            return Err(if text.starts_with(&VERSION) { Refused::Header } else { Refused::NotEncrypted });
+        }
+    };
+    if rest.len() < 16 {
+        return Ok(None);
+    }
+    if text.len() - rest.len() > LONGEST_HEADER {
+        return Err(Refused::LongHeader);
+    }
+    let file_key = key_of(identities, most_work, &header)?;
+    let mut nonce = [0; 16];
+    nonce.copy_from_slice(&rest[..16]);
+    match Opening::new(payload_key(&file_key, &nonce)).push(&rest[16..]) {
+        Ok(it) => Ok(Some(it)),
+        Err(fault) => Err(why(fault)),
+    }
+}
+
+/// The key of a file with this header, if all in the header is right.
+fn key_of(identities: &[Identity], most_work: u8, header: &Header) -> Result<[u8; 16], Refused>
+    requires cheap { most_work ≤ 24 }
+    requires code { length header.now.code ≡ 32 }
+    ensures { specs.HasKey identities.now most_work header.now result }
+{
+    if !are_allowed(&header.stanzas) {
+        return Err(Refused::Header);
+    }
+    if let Some(work) = work_beyond(most_work, &header.stanzas) {
+        return Err(Refused::TooCostly(work));
+    }
+    match file_key(identities, &header.stanzas) {
+        Unwrapped::Key(key) if is_same(&code(&key, &head(&header.stanzas)), &header.code) => Ok(key),
+        Unwrapped::Key(_) => Err(Refused::ChangedHeader),
+        Unwrapped::NotOurs => Err(Refused::NotForUs),
+        Unwrapped::Weak => Err(Refused::WeakShare),
+    }
+}

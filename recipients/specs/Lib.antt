@@ -6,7 +6,7 @@ from Rattle.header.specs use AreBytes, to_base64
 from Rattle.header.types use Stanza
 from Rattle.kdf.specs.Hmac use hmac
 from Rattle.kdf.specs.Scrypt use scrypt
-from Rattle.recipients.types use Identity, Key, NotOurs, Passphrase, X25519, TooCostly, Unwrapped, Weak
+from Rattle.recipients.types use Identity, Key, NotOurs, Passphrase, X25519, Unwrapped, Weak
 use Rattle.rfc7748.specs.Rfc7748 as rfc
 from native.Bool use ltb
 from native.List use length, replicate
@@ -155,18 +155,16 @@ IsWithin most (stanza ∷ rest) =
 
 -- ---- What the search for a key says
 
-abbrev pub Finds : (IsKey : List ℕ → Type 0) (IsNone : Type 0) (most : ℕ) → List Stanza → Unwrapped → Type 0
-Finds IsKey IsNone most stanzas (Key file_key) = IsKey file_key
-Finds IsKey IsNone most stanzas NotOurs = IsNone
-Finds IsKey IsNone most stanzas Weak = (IsNone → ⊥) × ((file_key : List ℕ) → IsKey file_key → ⊥)
-Finds IsKey IsNone most stanzas (TooCostly _) = IsWithin most stanzas → ⊥
+abbrev pub Finds : (IsKey : List ℕ → Type 0) (IsNone : Type 0) → Unwrapped → Type 0
+Finds IsKey IsNone (Key file_key) = IsKey file_key
+Finds IsKey IsNone NotOurs = IsNone
+Finds IsKey IsNone Weak = (IsNone → ⊥) × ((file_key : List ℕ) → IsKey file_key → ⊥)
 
 abbrev pub UnwrapsWithSecret : (secret : List ℕ) → Stanza → Unwrapped → Type 0
 UnwrapsWithSecret secret stanza =
     Finds (OpensWithSecret secret stanza)
-      (((file_key : List ℕ) → OpensWithSecret secret stanza file_key → ⊥) × IsNotWeak secret stanza) 0 []
+      (((file_key : List ℕ) → OpensWithSecret secret stanza file_key → ⊥) × IsNotWeak secret stanza)
 
-abbrev pub UnwrapsWithPassphrase : (passphrase : List ℕ) (most : ℕ) → Stanza → Unwrapped → Type 0
-UnwrapsWithPassphrase passphrase most stanza =
+abbrev pub UnwrapsWithPassphrase : (passphrase : List ℕ) → Stanza → Unwrapped → Type 0
+UnwrapsWithPassphrase passphrase stanza =
     Finds (OpensWithPassphrase passphrase stanza) ((file_key : List ℕ) → OpensWithPassphrase passphrase stanza file_key → ⊥)
-      most [ stanza ]

@@ -1,0 +1,156 @@
+-- What a file in the format of age is, as C2SP `age.md` states it. A reader has to trust this file and those that it takes
+-- its words from: `specs` in `header`, `payload`, `recipients` and `sealing`.
+--
+-- All of it is said by writing: a file is what comes out if its parts are written.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+pub from Rattle.header.specs use AreStanzas
+from Rattle.header.specs use AreBytes, IsHeader, head, whole
+from Rattle.header.types use Header, Stanza
+from Rattle.kdf.specs.Hmac use hmac
+from Rattle.payload.specs use IsSealed, cut, sealed
+pub from Rattle.payload.specs use to_seal
+from Rattle.payload.types use Opening, Sealing
+pub from Rattle.randomness.specs use AreDrawn, Refused as DrawsNothing
+from Rattle.recipients.specs use AreAllowed, IsKeyFor, IsWithin, for_key, for_passphrase, hkdf, public_key
+from Rattle.recipients.types use Identity
+from Rattle.vintage.types use
+    Content, Front, Keys, NoRandomness, NobodyToOpenIt, Passphrase, TooMany, WeakKey, Work, opening-Opener as Opener, opening-Refused as Refused, opening-State as State,
+    opening-Unfinished as Unfinished, sealing-CannotEncrypt as CannotEncrypt, sealing-Recipients as Recipients
+pub use Rattle.payload.specs as payload
+use Rattle.rfc7748.specs.Rfc7748 as rfc
+from RattleGenerated.Prelude use Err, Ok, Result, min, ◌↔◌
+from native.List use drop, get_elem?, length, replicate, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What each function may do besides computing: also to be read and trusted.
+pub mod Allows
+-- Theorems about the definitions below. AnTT checks them, so a reader can skip their proofs.
+pub mod Lemmas
+
+-- ---- A valid file
+
+-- "header"
+abbrev pub code : (file_key head : List ℕ) → List ℕ
+code file_key head = hmac (hkdf file_key [] [ 104, 101, 97, 100, 101, 114 ]) head
+
+-- "payload"
+abbrev pub payload_key : (file_key nonce : List ℕ) → List ℕ
+payload_key file_key nonce = hkdf file_key nonce [ 112, 97, 121, 108, 111, 97, 100 ]
+
+-- One of the identities opens a stanza, and only somebody with the key in it can have made the code in the header.
+abbrev pub IsHeaderFor : List Identity → Header → (file_key : List ℕ) → Type 0
+IsHeaderFor identities header file_key =
+    AreAllowed (length header.stanzas) header.stanzas × IsKeyFor identities header.stanzas file_key
+    × (header.code ≡ code file_key (head header.stanzas))
+
+-- `content` is what whoever has these identities gets from `file`, and nothing in the file is missing, added or changed.
+abbrev pub IsValid : List Identity → (file content : List ℕ) → Type 0
+IsValid identities file content =
+    (header : Header) × (file_key : List ℕ) × (nonce : List ℕ) × (pieces : List ℕ)
+    × IsHeader header × IsHeaderFor identities header file_key × (length nonce ≡ 16)
+    × IsSealed (payload_key file_key nonce) 0 pieces content
+    × (file ≡ whole header ++ (nonce ++ pieces))
+
+-- What a stranger's file may cost: 2 MiB for the header, and 2 ^ `most_work` rounds for a passphrase.
+abbrev pub IsCheap : (most_work : ℕ) → (file : List ℕ) → Type 0
+IsCheap most_work file =
+    (header : Header) (rest : List ℕ) → IsHeader header → file ≡ whole header ++ rest
+    → (length (whole header) ≤ 2097152) × IsWithin most_work header.stanzas
+
+abbrev pub IsReadable : List Identity → (most_work : ℕ) → (file content : List ℕ) → Type 0
+IsReadable identities most_work file content = IsValid identities file content × IsCheap most_work file
+
+-- ---- Reading part by part
+
+-- `content` is what is still to come out if this follows and is the end.
+abbrev pub IsLeftIn : List Identity → (most_work : ℕ) → State → (more content : List ℕ) → Type 0
+IsLeftIn identities most_work (Front held _) more content = IsReadable identities most_work (held ++ more) content
+IsLeftIn identities most_work (Content opening) more content = payload.IsLeft opening more content
+
+abbrev pub IsLeft : Opener → (more content : List ℕ) → Type 0
+IsLeft opener = IsLeftIn opener.identities.now opener.most_work opener.state
+
+-- Whatever follows: what came out is the beginning of each content that is still possible, and the rest of it is what is
+-- left then. After a refusal, no file that goes on like this is readable.
+abbrev pub GoesOn : {A : Type 0} (Before : (more content : List ℕ) → Type 0) (After : A → (more content : List ℕ) → Type 0)
+    → Result (A × List ℕ) Refused → Type 0
+GoesOn Before After (Ok (after, given)) =
+    ((more content : List ℕ) → Before more content → (rest : List ℕ) × (content ≡ given ++ rest) × After after more rest)
+    × ((more rest : List ℕ) → After after more rest → Before more (given ++ rest))
+GoesOn Before After (Err _) = (more content : List ℕ) → Before more content → ⊥
+
+abbrev pub Opens : (before : Opener) (part : List ℕ) → Result (Opener × Unfinished) Refused → Type 0
+Opens before part (Ok (after, given)) = GoesOn (λ more. IsLeft before (part ++ more)) IsLeft (Ok (after, given.bytes))
+Opens before part (Err why) = GoesOn {A = Opener} (λ more. IsLeft before (part ++ more)) IsLeft (Err why)
+
+abbrev pub IsNew : List Identity → (most_work : ℕ) → Opener → Type 0
+IsNew identities most_work opener =
+    (opener.identities.now ≡ identities) × (opener.most_work ≡ min most_work 24)
+    × ((more content : List ℕ) → IsLeft opener more content ↔ IsReadable identities (min most_work 24) more content)
+
+-- ---- For the parts of the reader
+
+abbrev pub Begins : List Identity → (most_work : ℕ) → (text : List ℕ) → Result (Option (Opening × List ℕ)) Refused → Type 0
+Begins identities most_work text (Ok none) =
+    (header : Header) (nonce rest : List ℕ) → IsHeader header → length nonce ≡ 16 → text ≢ whole header ++ (nonce ++ rest)
+Begins identities most_work text (Ok (some it)) =
+    GoesOn (λ more. IsReadable identities most_work (text ++ more)) payload.IsLeft (Ok it)
+Begins identities most_work text (Err _) = (more content : List ℕ) → IsReadable identities most_work (text ++ more) content → ⊥
+
+abbrev pub HasKey : List Identity → (most_work : ℕ) → Header → Result (List ℕ) Refused → Type 0
+HasKey identities most_work header (Ok file_key) =
+    IsHeaderFor identities header file_key × IsWithin most_work header.stanzas
+HasKey identities most_work header (Err _) =
+    IsWithin most_work header.stanzas → (file_key : List ℕ) → IsHeaderFor identities header file_key → ⊥
+
+-- ---- Writing
+
+abbrev pub recipients_of : Recipients → ℕ
+recipients_of (Keys keys) = length keys
+recipients_of (Passphrase _ _) = 1
+
+-- One stanza for each key, with a secret of its own.
+abbrev pub AreForKeys : (keys drawn : List (List ℕ)) (file_key : List ℕ) → List Stanza → Type 0
+AreForKeys [] drawn file_key [] = Unit {0}
+AreForKeys (key ∷ keys) (secret ∷ drawn) file_key (stanza ∷ stanzas) =
+    (rfc.x25519 secret key ≢ replicate 32 0) × (stanza ≡ for_key key secret file_key) × AreForKeys keys drawn file_key stanzas
+AreForKeys _ _ _ _ = ⊥
+
+abbrev pub AreFor : Recipients → (drawn : List (List ℕ)) (file_key : List ℕ) → List Stanza → Type 0
+AreFor (Keys keys) drawn file_key stanzas = AreForKeys keys drawn file_key stanzas
+AreFor (Passphrase passphrase work) drawn file_key stanzas =
+    (salt : List ℕ) × (drawn ≡ [ salt ]) × (length salt ≡ 32) × AreBytes salt × (0 < work) × (work ≤ 24)
+    × (stanzas ≡ [ for_passphrase passphrase (take 16 salt) work file_key ])
+
+-- The first two secrets give the key of the file and the nonce of its content, and the others are for one recipient each.
+abbrev pub IsEncrypted : Recipients → (drawn : List (List ℕ)) (content file : List ℕ) → Type 0
+IsEncrypted recipients drawn content file =
+    (first : List ℕ) × (second : List ℕ) × (others : List (List ℕ)) × (header : Header)
+    × (drawn ≡ first ∷ second ∷ others) × (length first ≡ 32) × (length second ≡ 32)
+    × IsHeader header × (length (whole header) ≤ 2097152) × AreFor recipients others (take 16 first) header.stanzas
+    × (header.code ≡ code (take 16 first) (head header.stanzas))
+    × (file ≡ whole header ++ (take 16 second ++ sealed (payload_key (take 16 first) (take 16 second)) 0 (cut content)))
+
+-- What came out first, with all that is still to be sealed behind it, is the file.
+abbrev pub IsBegun : Recipients → (drawn : List (List ℕ)) → Sealing → (start : List ℕ) → Type 0
+IsBegun recipients drawn pieces start = (content : List ℕ) → IsEncrypted recipients drawn content (start ++ to_seal pieces content)
+
+abbrev pub IsWeakOrNone : (keys : List (List ℕ)) → CannotEncrypt → Type 0
+IsWeakOrNone keys NobodyToOpenIt = keys ≡ []
+IsWeakOrNone keys (WeakKey i) =
+    (key : List ℕ) × (secret : List ℕ) × (get_elem? keys i ≡ some key) × (rfc.x25519 secret key ≡ replicate 32 0)
+IsWeakOrNone keys _ = ⊥
+
+-- There is no other reason to encrypt nothing.
+abbrev pub IsWhy : Recipients → CannotEncrypt → Type 0
+IsWhy recipients NoRandomness = DrawsNothing
+IsWhy recipients TooMany =
+    (drawn : List (List ℕ)) × (file_key : List ℕ) × (header : Header)
+    × AreFor recipients drawn file_key header.stanzas × (2097152 < length (whole header))
+IsWhy (Keys keys) why = IsWeakOrNone keys why
+IsWhy (Passphrase _ work) Work = (0 < work) × (work ≤ 24) → ⊥
+IsWhy (Passphrase _ _) _ = ⊥
