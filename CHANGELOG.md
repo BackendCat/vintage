@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-26
+
+The archive includes the README, its documents and a file to encrypt and read back. Keep vintage.sh beside vintage. Nothing in the program changed.
+
 ## 0.3.0 - 2026-12-26
 
 The program is faster. Files, keys, options and statuses are the same as in 0.2.0, and all of its promises stay.
