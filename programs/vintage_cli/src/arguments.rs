@@ -32,8 +32,8 @@ or is `-`, and OUTPUT is the standard output. Options stand before INPUT.
   keygen -pq=false            make a key of the old kind, X25519 alone, for programs that don't know the new one
   keygen -y                   print the public keys of the secret ones in INPUT
 
-A key that `keygen` makes is for MLKEM768-X25519, so that a quantum computer can't open what is encrypted now either. Its
-public key has 1959 letters. One file is for keys of the new kind or of the old, and not for both.
+A key that `keygen` makes is for MLKEM768-X25519, which is meant to hold against a quantum computer too. Its public key has
+1959 letters. One file is for keys of the new kind or of the old, and not for both.
 
 A file of keys has one in each line. Empty lines and lines that start with `#` don't count. `-` is the standard input.
 No secret is taken as an argument, since other programs can see those. A passphrase is typed at the terminal, which has to

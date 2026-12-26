@@ -43,7 +43,7 @@ mv -T .pending/new.age backup.age
 rmdir .pending
 ```
 
-Keep it a script of its own: behind `if`, `set -e` does nothing. `make-backup` has to fail with a status. If `.pending` is there, a run is going on or was cut, so look before deleting it.
+Keep it a script: behind `if`, `set -e` does nothing. `make-backup` has to fail with a status, also in its own pipes. If `.pending` is there, a run goes on or was cut: look before deleting it.
 
 | Call | |
 |---|---|

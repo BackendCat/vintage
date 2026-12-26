@@ -41,7 +41,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | A passphrase that the terminal showed is refused: the program looks before it asks and behind each line. For a new file it is asked for twice and is not empty | tests | `passphrases.py` |
 | A message never repeats what stands behind `AGE-SECRET-KEY-` or `AGE-PLUGIN-`, wherever that was given | tests | `program.py`, A secret key where it doesn't belong |
 | A warning comes for a file of keys that others can read, also if `keygen > FILE` writes it | tests | `program.py`, Keys; `outputs.py`, Others may read a new key |
-| `keygen` makes keys for MLKEM768-X25519, which is [meant to](#what-we-rely-on) hold against a quantum computer too. One of the old kind brings a warning at each use | tests | `program.py`, Keys |
+| `keygen` makes keys for MLKEM768-X25519, which is [meant to](#what-we-rely-on) hold against a quantum computer too. Encrypting or decrypting with one of the old kind brings a warning | tests | `program.py`, Keys |
 | A crash leaves no core file, and other programs of the user can't read the memory of this one | tests, by whom the kernel lets at the memory | `outputs.py`, Interrupted |
 
 **Leave other files alone** (FILE is a regular file, or not there yet; a pipe or a device behind `-o` is a stream)
@@ -69,7 +69,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | If the standard input, output or error is closed, nothing is done: status 2. Else a message could get into a file | tests | `outputs.py`, A closed descriptor |
 | A message shows a control character of a name or a file as `?`, so it can't change what the terminal shows | tests | `program.py`, The call |
 | No input makes the library or the program panic. The library doesn't run for ever | proof, except where there is too little memory | `#![total]` in `src/lib.rt`, `#![never_panics]` in `main.rt` |
-| The size of a content doesn't matter for the memory: 1 GiB for one recipient takes less than 8 MiB. Recipients, files of keys (up to 16 MiB each), the header and a passphrase take more: less than 16 MiB for 1024 recipients, 256 MiB for a passphrase | tests, but for the files of keys and the passphrase | `large.py` |
+| The size of a content doesn't matter for the memory: 1 GiB for one recipient takes less than 8 MiB. Recipients, files of keys (up to 16 MiB each), the header and a passphrase take more: less than 16 MiB for 1024 recipients in a file without comments, 256 MiB for a passphrase | tests, but for the files of keys and the passphrase | `large.py` |
 | A file by others costs at most what was allowed: 2 MiB for the header, 2^20 rounds of scrypt (1 GiB of memory) or what `--max-work-factor` says | proof for both limits | `Opener::new`, `push` (`IsCheap`) |
 
 ## Together

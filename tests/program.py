@@ -109,6 +109,11 @@ for wrong, encrypted in (old_keys, file), (keys, old_file):
     status, output, error = vintage("-d", "-i", wrong, encrypted)
     check("a key of the other kind", (status, output, "none of these keys opens it" in error), (1, b"", True))
 
+second, _ = new_key("second.txt")
+expects("second.txt", "two.txt")
+status, for_two, _ = vintage("-e", "-i", written("two.txt", keys.read_bytes() + second.read_bytes()), plain)
+check("encrypting with a file of two keys", (status, [vintage("-d", "-i", key, given=for_two)[:2] for key in (keys, second)]), (0, 2 * [(0, content)]))
+
 made, public = new_key("made.txt")
 check("a new file of keys is for its owner alone", stat.S_IMODE(made.stat().st_mode), 0o600)
 text = made.read_text().split("\n")
