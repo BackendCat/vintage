@@ -112,7 +112,7 @@ A program that uses the library can do the same. `push` and `finish` need none o
 
 ## Speed
 
-512 MiB from file to file in memory, in MiB/s: the best of ten runs (six for reading text), and the median behind it. The laptop, with an Intel Core Ultra 9
+The v0.3.0 runs used 512 MiB in memory, file to file. MiB/s, best of ten (six for reading text), then median. The laptop, with an Intel Core Ultra 9
 285H, had other work to do, so the numbers differ much from run to run.
 
 | | vintage | age 1.4.0 |
