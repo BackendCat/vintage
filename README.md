@@ -172,6 +172,7 @@ What the terminal program does with files, threads and the screen is tested, not
 
 ## Limits
 
+- On one shared Linux builder, encrypting 20 GB from a pipe for one recipient took 14 seconds and about 6 MiB for the pipeline. That run used 25 seconds of CPU time.
 - **At most 1024 recipients** for a file, since age reads no more.
 - **Stricter than age.** A few files that break the format open only there.
 - **Passphrases** by others can cost 1 GiB of memory (2^20 rounds), and more with `--max-work-factor N`.
