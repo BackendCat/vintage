@@ -39,10 +39,10 @@ You need Linux on an x86-64-v3 processor. AVX2 alone does not establish that the
 
 <!-- script -->
 ```sh
-curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.4.1/vintage-0.4.1-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum -c vintage-0.4.1-linux-x86_64.tar.gz.sha256 &&
-  tar -xf vintage-0.4.1-linux-x86_64.tar.gz &&
-  cd vintage-0.4.1-linux-x86_64 &&
+curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.4.2/vintage-0.4.2-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c vintage-0.4.2-linux-x86_64.tar.gz.sha256 &&
+  tar -xf vintage-0.4.2-linux-x86_64.tar.gz &&
+  cd vintage-0.4.2-linux-x86_64 &&
   ./vintage keygen -o key.txt &&
   echo hello | ./vintage --encrypt -i key.txt -o notes.age
 ```
@@ -61,7 +61,7 @@ Now run both calls from the example.
 ```
 <!-- status 1 -->
 
-`sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path. To check that GitHub built the archive from this repository, run `gh attestation verify vintage-0.4.1-linux-x86_64.tar.gz --repo BackendCat/vintage`, in the folder where you began.
+`sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path. To check that GitHub built the archive from this repository, run `gh attestation verify vintage-0.4.2-linux-x86_64.tar.gz --repo BackendCat/vintage`, in the folder where you began.
 
 Or build and prove it:
 
@@ -158,7 +158,7 @@ bazel_dep(name = "vintage")
 git_override(
     module_name = "vintage",
     remote = "https://github.com/BackendCat/vintage.git",
-    tag = "v0.4.1",
+    tag = "v0.4.2",
 )
 
 bazel_dep(name = "passhash")
