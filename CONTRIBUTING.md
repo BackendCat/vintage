@@ -41,6 +41,7 @@ tests/run.sh
 - `tests/passphrases.py` types passphrases at a terminal.
 - `tests/outputs.py` looks at files: what is written and what stays, also after a signal or with a closed descriptor.
 - `tests/steps.py` stops the program, or lets the system fail, at each single step of writing a file.
+- `tests/backup.py` runs the script for backups that the README shows, and cuts it behind each of its steps.
 - `tests/large.py` sends 1 GiB through little memory.
 - `tests/speed.py` measures against age and rage. It isn't part of `tests/run.sh`.
 

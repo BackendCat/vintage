@@ -8,13 +8,13 @@ Encrypts files in the format of [age](https://age-encryption.org), in [Rattle](h
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > [!WARNING]
-> Nobody has audited this, and Rattle is a research preview. Keep another copy of what you can't lose. That nobody can read a file without the key is [not proved](docs/guarantees.md#what-we-rely-on), here or anywhere: it rests on the ciphers.
+> Nobody has audited this, and Rattle is a research preview. Keep another copy of your files. That nobody can read a file without the key is [not proved](docs/guarantees.md#what-we-rely-on), here or anywhere: it rests on ciphers.
 
 **A file encrypted to your public key can come from anybody.** That it opens doesn't say who made it.
 
-Not made or endorsed by the authors of age. Files go both ways between this program, age and [rage](https://github.com/str4d/rage), tested with age 1.4.0 and rage 0.13.0.
+Not made or endorsed by the authors of age. Files go both ways between it, age 1.4.0 and [rage](https://github.com/str4d/rage) 0.13.0, as tests show.
 
-**Which one?** For daily work take age: far more people use it, it is faster, and it has more systems, plugins and SSH keys. Take this for a second reader and writer whose handling of the format is proved, or for a library in Rattle.
+**Which one?** For daily work take age: far more people use it, it is faster, and it has more systems, plugins and SSH keys. Take this as a second program whose handling of the format is proved, or for a library in Rattle.
 
 ## Example
 
@@ -28,16 +28,22 @@ $ head -c 200 notes.age | vintage --decrypt -i key.txt
 vintage: the end is missing: the file was cut
 ```
 
-**It encrypts the bytes it gets.** If the program in front of it fails, the pipe just ends, and half a backup becomes a valid file. So:
+**It encrypts the bytes it gets.** If the program in front of a pipe fails, half a backup becomes a valid file. So:
 
-```sh
+```bash
+#!/bin/bash
 set -eo pipefail
-make-backup > new                                # stops here if it fails
-vintage -R backup.pub -o new.age new             # a new name, not the old backup
-vintage -d -i copy-of-key.txt new.age | cmp - new
-mv new.age backup.age                            # only now drop the old one
-rm new                                           # it is not encrypted
+umask 077
+mkdir .pending                # fails if another run is there
+make-backup > .pending/new
+vintage -R backup.pub -o .pending/new.age .pending/new
+vintage -d -i copy-of-key.txt .pending/new.age | cmp - .pending/new
+rm .pending/new
+mv -T .pending/new.age backup.age
+rmdir .pending
 ```
+
+Keep it a script of its own: behind `if`, `set -e` does nothing. `make-backup` has to fail with a status. If `.pending` is there, a run is going on or was cut, so look before deleting it.
 
 | Call | |
 |---|---|
@@ -48,17 +54,16 @@ rm new                                           # it is not encrypted
 
 `-a` writes text for mail. `--help` has the rest. Options are those of age and age-keygen 1.4.0, without `-j` for plugins.
 
-- **With `-o`,** an old file stays until all was checked. A new decrypted file is for you alone.
-- **To a pipe,** each piece of 64 KiB goes out once it was checked, and the end can be missing. So look at the status:
+- **With `-o`,** an old file stays until all was checked.
+- **To a pipe,** each piece goes out once it was checked, and the end can be missing. So look at the status:
 
 | Status | |
 |---|---|
 | 0 | Done. |
-| 1 | It failed, and nothing came out, unless the message says that the file is there. |
+| 1 | It failed, and nothing came out. With `-o`, all is as it was. |
 | 2 | The call is wrong, and nothing was written. |
-| 3 | What came out may not be whole. Throw it away. |
-
-If a signal ended it, use nothing of what came.
+| 3, or a signal | What came out may not be whole. Throw it away. |
+| 4 | The file is whole, but may not survive a power cut. |
 
 **Keys are post-quantum by default,** as in age 1.4: MLKEM768-X25519. Such a public key has 1959 letters, and age before 1.3 doesn't know it. `keygen -pq=false` makes a short, old one.
 
@@ -86,7 +91,7 @@ fn open_by_parts<'a>(
 }
 ```
 
-`encrypt` and `decrypt` take a file as a whole, `Sealer` and `Opener` in parts. A program that neither says `finish` nor `abandon` doesn't compile. Save the bytes that `finish` returns too, and look whether each write worked. A crash can leave secrets in a core file, so call `prctl_set_dumpable(4, 0)` first, as the program does.
+`encrypt` and `decrypt` take a file as a whole, `Sealer` and `Opener` in parts. A program that neither says `finish` nor `abandon` doesn't compile. Save what `finish` returns too. A crash can leave secrets in a core file, so call `prctl_set_dumpable(4, 0)` first.
 
 ## Install
 
