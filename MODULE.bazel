@@ -24,5 +24,5 @@ bazel_dep(name = "ratchet")
 git_override(
     module_name = "ratchet",
     remote = "https://github.com/BackendCat/ratchet.git",
-    commit = "e320c70d620b98b5526a4dc93f07e94832b7fdd8",  # v0.4.1
+    tag = "v0.4.1",  # e320c70d620b98b5526a4dc93f07e94832b7fdd8
 )
