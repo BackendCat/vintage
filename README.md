@@ -1,38 +1,37 @@
 # vintage
 
-Encrypts files in the format of [age](https://age-encryption.org), in [Rattle](https://github.com/anthropics/rattle): a terminal program and a library. **What the library encrypts with a passphrase opens again byte for byte, at any length below 2^104 bytes, and it takes a file for whole only after every part, from the first line to the end, was checked with the key. That is proved.**
+Did your encrypted `.age` file arrive in one piece?
+`vintage` encrypts [age](https://age-encryption.org) files and reports damage as it decrypts them.
+
+In a proved build, the [Rattle](https://github.com/anthropics/rattle) library accepts a whole file only after checking the header, each chunk and the end with the key.
+For inputs below 2^104 bytes, the same passphrase recovers every byte if `most_work` is at least the original `work`.
 
 [![proved build](https://github.com/BackendCat/vintage/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/vintage/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
-[![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#install)
+[![platform: x86-64-v3 Linux](https://img.shields.io/badge/platform-x86--64--v3%20Linux-e9a93c)](#install)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-> [!WARNING]
-> Nobody has audited this, and Rattle is a research preview. Keep another copy of your files. That nobody can read a file without the key is [not proved](docs/guarantees.md#what-we-rely-on), here or anywhere: it rests on ciphers.
-
-**A file encrypted to your public key can come from anybody.** That it opens doesn't say who made it.
-
-Not made or endorsed by the authors of age. Files go both ways between it, age 1.4.0 and [rage](https://github.com/str4d/rage) 0.13.0, as tests show.
-
-**Which one?** For daily work take age: far more people use it, and it has more systems, plugins and SSH keys. Take this as a second program whose handling of the format is proved, or for a library in Rattle.
+**Unaudited. Keep another copy.** Rattle is a research preview. Secrecy [rests on the ciphers](docs/guarantees.md#what-we-rely-on).
+Anyone can encrypt to your public key. Opening a file does not identify the sender.
 
 ## Example
 
-A note is encrypted and opened again. Then a copy of which only the first 200 bytes arrived:
+The note opens. Its first 200 bytes alone give `the file was cut`.
+**Check the exit status.** A pipe can receive plaintext before an error.
 
+<!-- output of the next script -->
 ```text
-$ vintage keygen -o key.txt
-Public key: age1pq1vyvq4mx5vmc48duf923y3dces0f8wz7ccugdq5y6r2rk0s2lrcasn9t5...
-$ vintage --encrypt -i key.txt -o notes.age notes.txt
-$ vintage --decrypt -i key.txt notes.age
+$ ./vintage --decrypt -i key.txt notes.age
 hello
-$ head -c 200 notes.age | vintage --decrypt -i key.txt
+$ head -c 200 notes.age | ./vintage --decrypt -i key.txt
 vintage: the end is missing: the file was cut
 ```
 
+The second call [exits 1](#backups-and-other-calls). [Install](#install) makes the key and note.
+
 ## Install
 
-You need Linux on an x86-64-v3 processor, which has AVX2: `grep avx2 /proc/cpuinfo` shows it. On any other, each call stops with `Illegal instruction`. The last two lines make a key, and encrypt and open a word with it:
+You need Linux on an x86-64-v3 processor, which has AVX2: `grep avx2 /proc/cpuinfo` shows it. On any other, each call stops with `Illegal instruction`. In an empty folder, download the program and encrypt a word with a new key.
 
 <!-- script -->
 ```sh
@@ -41,14 +40,22 @@ curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.3.1/vintag
   tar -xf vintage-0.3.1-linux-x86_64.tar.gz &&
   cd vintage-0.3.1-linux-x86_64 &&
   ./vintage keygen -o key.txt &&
-  echo hello | ./vintage --encrypt -i key.txt | ./vintage --decrypt -i key.txt
+  echo hello | ./vintage --encrypt -i key.txt -o notes.age
 ```
 
 <!-- output -->
 ```text
 Public key: age1pq1...
-hello
 ```
+
+Now run both calls from the example.
+
+<!-- script -->
+```sh
+./vintage --decrypt -i key.txt notes.age &&
+  head -c 200 notes.age | ./vintage --decrypt -i key.txt
+```
+<!-- status 1 -->
 
 `sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path. Whether GitHub built the archive from this repository: `gh attestation verify vintage-0.3.1-linux-x86_64.tar.gz --repo BackendCat/vintage`, in the folder where you began.
 
@@ -78,8 +85,8 @@ Keep it a script: behind `if`, `set -e` does nothing. `make-backup` has to fail 
 
 | Call | |
 |---|---|
-| `vintage -r age1pq1... -o FILE.age FILE` | Encrypts to a public key. `-R PATH` takes a file of them, and both can be repeated. |
-| `vintage.sh -p -o FILE.age FILE` | Encrypts with a passphrase, and nobody else can open it. [vintage.sh](programs/vintage_cli/vintage.sh) hides what you type. |
+| `vintage --encrypt -r age1pq1... -o FILE.age FILE` | Encrypts to a public key. `-R PATH` takes a file of them, and both can be repeated. |
+| `vintage.sh -p -o FILE.age FILE` | Encrypts with a passphrase. [vintage.sh](programs/vintage_cli/vintage.sh) hides what you type. |
 | `vintage -d -i key.txt -o FILE FILE.age` | Decrypts. Without `-i`, `vintage.sh -d` asks for the passphrase. |
 | `vintage keygen -y key.txt` | Prints the public key. |
 
@@ -157,6 +164,12 @@ local_path_override(
 
 Then put `"@vintage//:vintage"` in your `deps`.
 
+## Compared to
+
+Not made or endorsed by the authors of age. Files go both ways between it, age 1.4.0 and [rage](https://github.com/str4d/rage) 0.13.0, as tests show.
+
+For daily work take age: far more people use it, and it has more systems, plugins and SSH keys. Take this as a second program whose handling of the format is proved, or for a library in Rattle.
+
 ## Guarantees
 
 In a build with proofs, AnTT checks without axioms or gaps that:
@@ -187,6 +200,8 @@ What the terminal program does with files, threads and the screen is tested, not
 - [What changed](CHANGELOG.md)
 - [How to report a hole](SECURITY.md)
 - [How to build, prove and test](CONTRIBUTING.md)
+
+Did it find something, or miss something? [Tell us](https://github.com/BackendCat/vintage/issues)
 
 ## License
 
