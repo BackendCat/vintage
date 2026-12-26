@@ -51,7 +51,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | A passphrase that the terminal showed is refused: the program looks before it asks and behind each line. For a new file it is asked for twice and is not empty | tests | `passphrases.py` |
 | A message never repeats what stands behind `AGE-SECRET-KEY-` or `AGE-PLUGIN-`, wherever that was given | tests | `program.py`, A secret key where it doesn't belong |
 | Vintage warns if others can read named identities or regular `keygen` output. Check stdin permissions yourself | tests | `program.py`, Keys; `outputs.py`, Others may read a new key |
-| `keygen` makes keys for MLKEM768-X25519, which is [meant to](#what-we-rely-on) hold against a quantum computer too. Encrypting or decrypting with one of the old kind brings a warning | tests | `program.py`, Keys |
+| `keygen` makes [hybrid](#what-we-rely-on) keys. X25519 warns unless `AGE_PQC_WARNINGS=SILENCE_I_KNOW_ITS_NOT_SAFE`, even for settings age rejects | tests | `program.py`, Keys |
 | The CLI requests that Linux disable core dumps and refuses to continue if the request fails | source inspection for refusal and tests of process memory permissions | `outputs.py`, Interrupted |
 
 **Leave other files alone** (FILE is a regular file, or not there yet; a pipe or a device behind `-o` is a stream)
@@ -94,7 +94,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | A file is never encrypted to both kinds at once, since the old one would undo what the new one is for | the type `Recipients`; tests | `src/sealing.rt`; `program.py`, The call |
 | Damaged text (`--armor`) is refused like damaged bytes | proof for the parts, tests for the program | `armor::Reader`; `damage.py` |
 | A file that breaks the format in a way that age overlooks is refused, and the message says that age may still open it | tests | `vectors.py`, `words.rs` |
-| `AGE_PQC_REQUIRED` and `AGE_PQC_WARNINGS` mean here what they mean to age | tests | `program.py`, Keys |
+| Vintage checks `AGE_PQC_REQUIRED` for X25519 (`YES`, `ALLOW_ONLY_DECRYPT` or `ALLOW_INSECURE`). Invalid values can pass for hybrid keys | tests | `program.py`, Keys |
 
 ## Pieces on several threads
 
