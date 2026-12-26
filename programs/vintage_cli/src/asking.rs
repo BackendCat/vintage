@@ -36,15 +36,18 @@ pub fn new_passphrase() -> Result<Vec<u8>, Failure> {
 fn terminal() -> Result<File, Failure> {
     let terminal = OpenOptions::new().read(true).write(true).open("/dev/tty");
     let terminal = terminal.map_err(|error| refused(format!("a passphrase is typed at a terminal, and there is none: {error}")))?;
-    let mut settings = [0; SETTINGS_BYTES];
-    let file = terminal.as_raw_fd();
-    let hides = file >= 0
-        && linux::ioctl_tcgets(file.cast_unsigned(), TCGETS, &mut settings) == 0
-        && settings[LOCAL_FLAGS] & ECHO == 0;
-    if !hides {
+    if !hides(&terminal) {
         return Err(refused("the terminal would show the passphrase. Run `vintage.sh`, which hides it, with the same options"));
     }
     Ok(terminal)
+}
+
+fn hides(terminal: &File) -> bool {
+    let mut settings = [0; SETTINGS_BYTES];
+    let file = terminal.as_raw_fd();
+    file >= 0
+        && linux::ioctl_tcgets(file.cast_unsigned(), TCGETS, &mut settings) == 0
+        && settings[LOCAL_FLAGS] & ECHO == 0
 }
 
 fn line(terminal: &mut File, prompt: &str) -> Result<Vec<u8>, Failure> {
@@ -63,5 +66,9 @@ fn line(terminal: &mut File, prompt: &str) -> Result<Vec<u8>, Failure> {
     }
     // It only ends the line of the prompt.
     let _ = writeln!(terminal);
+    // Another program can have changed it meanwhile, such as a second `vintage.sh` that ended.
+    if !hides(terminal) {
+        return Err(refused("the terminal has shown what was typed, so take another passphrase. Run one `vintage.sh` at a time"));
+    }
     Ok(line)
 }
