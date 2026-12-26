@@ -3,16 +3,19 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.keys.crate.needs use
+    five_of-loop-i-init-goal, five_of-loop-i-preserved-goal, five_of-returns-goal,
     checksum-returns-goal, from_fives-five_bytes-2-requires-goal, from_fives-loop-rest-preserved-goal, from_fives-returns-goal,
     mixed-returns-goal, parsed-loop-letter-init-goal, parsed-loop-letter-preserved-goal, parsed-returns-goal, text-loop-five-2-preserved-goal,
     text-loop-five-preserved-goal, text-symbol-2-requires-goal, text-symbol-requires-goal, to_fives-loop-rest-preserved-goal,
     to_fives-returns-clause-small-goal, to_fives-returns-goal
-from Rattle.keys.specs use AreFives, eight_fives, if_set, mixed, mixed_all, symbol, to_fives as fives_of
+from Rattle.keys.specs use AreFives, SYMBOLS, eight_fives, if_set, mixed, mixed_all, symbol, to_fives as fives_of
 from Rattle.keys.specs.Lemmas.Fives use bytes_again, five_bytes as bytes_of, last_bytes, last_fives, next_bytes, next_fives, to_bytes
+from Rattle.keys.specs.Lemmas.Letters use found_before, found_there, is_there
 from Rattle.keys.specs.Lemmas.Small use fives_append, fives_drop, fives_take, fives_zeros, one_five, small_fives
 from Rattle.keys.specs.Lemmas.Spelling use IsReadSoFar, Spells, all_read, letter_read, letters_of
 from Rattle.keys.specs.Lemmas.Checksum use mixed_all_append
 from RattleGenerated.Prelude use bit_xor
+from RattleLanguage.Target use address_space
 from native.Bits use bit_xor-zero
 from native.List use drop, drop-take, get_elem?, length, length-append, replicate, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
@@ -58,6 +61,24 @@ text-loop-five-2-preserved known =
      ∙ append_assoc known.loop-five-2.text [ symbol five ] (map symbol after)
      ∙ ap (λ l. known.loop-five-2.text ++ map symbol l) (sym split)
      ∙ known.loop-five-2.invariant.1)
+
+pub five_of-loop-i-init {𝓁} : five_of-loop-i-init-goal {𝓁}
+unfolding found_before
+five_of-loop-i-init known = refl
+
+pub five_of-loop-i-preserved {𝓁} : five_of-loop-i-preserved-goal {𝓁}
+unfolding found_before
+five_of-loop-i-preserved known =
+    let there : known.element-value.value ≡ symbol known.loop-i.i = is_there SYMBOLS known.loop-i.i known.element-value.value known.element-value.is in
+    let next : (known.loop-i.i + 1) % address_space known.target ≡ suc known.loop-i.i =
+      grind only (known.loop-i-test.is, known.wide_words.address_space) in
+    grind_qf only (known.wrapping_add-found.ensures.value, known.loop-i.invariant, there, next)
+
+pub five_of-returns {𝓁} : five_of-returns-goal {𝓁}
+five_of-returns known five is_five way =
+    let all : known.loop-i.i ≡ 32 = omega only (known.loop-i.is-between, known.loop-i-test.is) in
+    let same : known.to_ascii_lowercase-small.result ≡ symbol five = grind in
+    ap (λ found. found % 32) known.loop-i.invariant ∙ (λ i. found_before (all i) (same i) % 32) ∙ found_there five is_five
 
 pub parsed-loop-letter-init {𝓁} : parsed-loop-letter-init-goal {𝓁}
 parsed-loop-letter-init known =
@@ -187,51 +208,16 @@ from_fives-returns known bytes small same =
 
 -- ---- Checksum
 
--- What an `if` over a bit of `top` gives.
-set_or_not : (top bit generator before after : ℕ)
-    → ((top / bit % 2 ≡ 1) × (after ≡ bit_xor before generator)) ⊎ (¬ (top / bit % 2 ≡ 1) × (after ≡ before))
-    → after ≡ bit_xor before (if_set top bit generator)
-set_or_not top bit generator before after (inl (set, is)) = grind only (set, is)
-set_or_not top bit generator before after (inr (unset, is)) = grind only (unset, is, bit_xor-zero before)
+-- A bit of `top` times the generator is the generator or nothing.
+bit_times : (top bit generator : ℕ) → top / bit % 2 * generator ≡ if_set top bit generator
+bit_times top bit generator = grind
 
 pub mixed-returns {𝓁} : mixed-returns-goal {𝓁}
 unfolding mixed
 mixed-returns known =
     let top = known.top.result in
-    let bit_1 : known.if-top-eq1.next ≡ bit_xor known.next.result (if_set top 1 996825010) =
-      set_or_not top 1 996825010 known.next.result known.if-top-eq1.next
-        (elim known.if-top-eq1.branch [
-          | inl way ↦ inl (grind only (way.if-top-eq1.is), way.next-is ∙ way.next-2.is)
-          | inr way ↦ inr (grind only (way.if-top-eq1.is), way.next-is) ]) in
-    let bit_2 : known.if-top-eq1-2.next ≡ bit_xor known.if-top-eq1.next (if_set top 2 642813549) =
-      set_or_not top 2 642813549 known.if-top-eq1.next known.if-top-eq1-2.next
-        (elim known.if-top-eq1-2.branch [
-          | inl way ↦ inl (grind only (way.if-top-eq1-2.is), way.next-is ∙ way.next-2.is)
-          | inr way ↦ inr (grind only (way.if-top-eq1-2.is), way.next-is) ]) in
-    let bit_4 : known.if-top-eq1-3.next ≡ bit_xor known.if-top-eq1-2.next (if_set top 4 513874426) =
-      set_or_not top 4 513874426 known.if-top-eq1-2.next known.if-top-eq1-3.next
-        (elim known.if-top-eq1-3.branch [
-          | inl way ↦ inl (grind only (way.if-top-eq1-3.is), way.next-is ∙ way.next-2.is)
-          | inr way ↦ inr (grind only (way.if-top-eq1-3.is), way.next-is) ]) in
-    let bit_8 : known.if-top-eq1-4.next ≡ bit_xor known.if-top-eq1-3.next (if_set top 8 1027748829) =
-      set_or_not top 8 1027748829 known.if-top-eq1-3.next known.if-top-eq1-4.next
-        (elim known.if-top-eq1-4.branch [
-          | inl way ↦ inl (grind only (way.if-top-eq1-4.is), way.next-is ∙ way.next-2.is)
-          | inr way ↦ inr (grind only (way.if-top-eq1-4.is), way.next-is) ]) in
-    let bit_16 : known.if-top-eq1-5.next ≡ bit_xor known.if-top-eq1-4.next (if_set top 16 705979059) =
-      set_or_not top 16 705979059 known.if-top-eq1-4.next known.if-top-eq1-5.next
-        (elim known.if-top-eq1-5.branch [
-          | inl way ↦ inl (grind only (way.if-top-eq1-5.is), way.next-is ∙ way.next-2.is)
-          | inr way ↦ inr (grind only (way.if-top-eq1-5.is), way.next-is) ]) in
-    bit_16
-    ∙ ap (λ s. bit_xor s (if_set top 16 705979059)) (bit_8
-      ∙ ap (λ s. bit_xor s (if_set top 8 1027748829)) (bit_4
-        ∙ ap (λ s. bit_xor s (if_set top 4 513874426)) (bit_2
-          ∙ ap (λ s. bit_xor s (if_set top 2 642813549)) (bit_1
-            ∙ ap (λ s. bit_xor s (if_set top 1 996825010)) known.next.is))))
-    ∙ ap (λ top. bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (known.args.state % 2 ^ 25 * 32) known.args.five)
-        (if_set top 1 996825010)) (if_set top 2 642813549)) (if_set top 4 513874426)) (if_set top 8 1027748829)) (if_set top 16 705979059))
-      known.top.is
+    grind only (known.next.is, known.top.is, bit_times top 1 996825010, bit_times top 2 642813549, bit_times top 4 513874426,
+      bit_times top 8 1027748829, bit_times top 16 705979059)
 
 pub checksum-returns {𝓁} : checksum-returns-goal {𝓁}
 checksum-returns known =
