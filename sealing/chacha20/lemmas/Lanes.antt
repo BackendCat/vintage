@@ -1,0 +1,47 @@
+-- Each row has eight words. Reading one column commutes with the operations of a round.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌
+from Rattle.chacha20.specs use at, bytes_of, lane
+from Rattle.core.specs.Lemmas.Numbers.Simd use get_or-zip_with
+from Rattle.core.specs.Numbers.Simd use HasBytes
+from native.List use
+    drop, drop-drop, elements, get_elem?, get_elem?-eq-get_or, get_or, get_or-map_of_lt, length,
+    lengths, take, take-append-drop
+from std.List use List, [], zip_with, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub projected : (state : List (List ℕ)) (i : ℕ) (word : List ℕ) (j : ℕ)
+    → get_elem? state i ≡ some word → get_elem? (lane j state) i ≡ some (at word j)
+projected state i word j found =
+    let below : i < length state = grind elements in
+    let read : get_or state i [] ≡ word = grind (elements, get_elem?-eq-get_or) in
+    get_elem?-eq-get_or (lane j state) 0 (grind lengths)
+    ∙ ap some (get_or-map_of_lt state [] 0 i (λ v. at v j) below ∙ ap (λ v. at v j) read)
+
+pub at-zip : (f : ℕ → ℕ → ℕ) (a b : List ℕ) (j : ℕ)
+    → j < length a → j < length b → at (zip_with f a b) j ≡ f (at a j) (at b j)
+at-zip f a b j = get_or-zip_with f a b j 0 0 0
+
+pub offsets : (i : ℕ) → i < 8 → at [ 0, 1, 2, 3, 4, 5, 6, 7 ] i ≡ i
+offsets zero _ = refl
+offsets (suc zero) _ = refl
+offsets (suc (suc zero)) _ = refl
+offsets (suc (suc (suc zero))) _ = refl
+offsets (suc (suc (suc (suc zero)))) _ = refl
+offsets (suc (suc (suc (suc (suc zero))))) _ = refl
+offsets (suc (suc (suc (suc (suc (suc zero)))))) _ = refl
+offsets (suc (suc (suc (suc (suc (suc (suc zero))))))) _ = refl
+offsets (suc (suc (suc (suc (suc (suc (suc (suc i)))))))) below = absurd omega
+
+pub encoded : (words bytes : List ℕ)
+    → length bytes ≡ 4 * length words → HasBytes 4 (length words) words bytes → bytes ≡ bytes_of words
+unfolding bytes_of
+encoded [] bytes size each = grind lengths
+encoded (word ∷ rest) bytes size each =
+    let head = each 0 omega in
+    let tail : HasBytes 4 (length rest) rest (drop 4 bytes) =
+      λ i below. ap (take 4) (drop-drop (4 * i) 4 bytes
+          ∙ ap (λ n. drop n bytes) (let eq : 4 + 4 * i ≡ 4 * suc i = omega in eq))
+        ∙ each (suc i) omega in
+    sym (take-append-drop 4 bytes)
+    ∙ λ t. head t ++ encoded rest (drop 4 bytes) (grind lengths) tail t

@@ -5,7 +5,7 @@
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
 from native.List use drop, get_or, length, set, take
-from std.List use List, [], zip_with, ◌++◌, ◌∷◌
+from std.List use List, [], map, zip_with, ◌++◌, ◌∷◌
 
 -- What each function may do besides computing: also to be read and trusted.
 pub mod Allows
@@ -81,3 +81,8 @@ blocks_in text = (length text + 63) / 64
 
 abbrev pub chacha20 : (key : List ℕ) (first : ℕ) (nonce text : List ℕ) → List ℕ
 chacha20 key first nonce text = combined key nonce text first (blocks_in text)
+
+-- Projection of a batch onto one RFC state.
+
+abbrev pub lane : ℕ → List (List ℕ) → List ℕ
+lane i = map (λ word. at word i)

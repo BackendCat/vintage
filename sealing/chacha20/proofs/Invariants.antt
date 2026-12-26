@@ -1,14 +1,23 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
-from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.chacha20.crate.given use block-given, bytes_of-given, chacha20-given
-from Rattle.chacha20.specs use blocks_in, bytes_of as written, combined, double_rounds, xor
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.chacha20.crate.given use block-given, bytes_of-given, chacha20-given, eight-blocks-given, eight-combine-given
+from Rattle.chacha20.specs use blocks_in, bytes_of as written, combined, double_rounds, lane, xor
 from native.List use drop, length, take
 from std.List use zip_with, ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub chacha20 {𝓁} : chacha20-given {𝓁, _}
 chacha20 = record {
+  batches = λ now.
+      now.combined ++ combined now.key.now now.nonce.now now.rest.now now.number (blocks_in now.rest.now)
+        ≡ combined now.key.now now.nonce.now now.text.now now.first (blocks_in now.text.now);
+  batches-measure = λ now. length now.rest;
+  loop-lane = λ now.
+      (length now.rest.now + 64 * now.lane ≡ length now.rest-initial.now)
+      × (now.number ≡ (now.number-initial + now.lane) % 2 ^ 32)
+      × (now.combined ++ combined now.key.now now.nonce.now now.rest.now now.number (blocks_in now.rest.now)
+          ≡ combined now.key.now now.nonce.now now.text.now now.first (blocks_in now.text.now));
   loop-rest = λ now.
       now.combined ++ combined now.key.now now.nonce.now now.rest.now now.number (blocks_in now.rest.now)
         ≡ combined now.key.now now.nonce.now now.text.now now.first (blocks_in now.text.now);
@@ -30,4 +39,22 @@ block = record {
 abbrev pub bytes_of {𝓁} : bytes_of-given {𝓁, _}
 bytes_of = record {
   loop-word = λ now. now.bytes ++ written now.word-iterator ≡ written now.words.now;
+}
+
+
+abbrev pub eight-blocks {𝓁} : eight-blocks-given {𝓁, _}
+eight-blocks = record {
+  loop-state = λ now. (j : ℕ) → j < 8 →
+      lane j now.state ≡ double_rounds (lane j now.start) now.for-counter;
+  loop-i = λ now. (j : ℕ) → j < 8 →
+      let start = lane j now.start in
+      let rounds = double_rounds start 10 in
+      (take now.i (lane j now.state)
+        ≡ zip_with (λ mixed word. (mixed + word) % 2 ^ 32) (take now.i rounds) (take now.i start))
+      × (drop now.i (lane j now.state) ≡ drop now.i rounds);
+}
+
+abbrev pub eight-combine {𝓁} : eight-combine-given {𝓁, _}
+eight-combine = record {
+  loop-i = λ now. take now.i now.words ≡ take now.i (lane now.lane now.state.now);
 }

@@ -8,6 +8,8 @@
 #![targets("x86_64-linux")]
 #![total]
 
+mod eight;
+
 /// Encrypts, and decrypts what it encrypted. A second text under the same key and nonce would give both away.
 ///
 /// `first` is the number of the first block. Numbers start over after 2^32 blocks, so no text may be longer than 256 GiB.
@@ -17,6 +19,15 @@ pub fn chacha20(key: &[u8; 32], first: u32, nonce: &[u8; 12], text: &[u8]) -> Ve
     let mut combined = Vec::with_capacity(text.len());
     let mut rest = text;
     let mut number = first;
+    'batches: while rest.len() >= 512 {
+        let state = eight::blocks(key, number, nonce);
+        for lane in 0..8 {
+            let bytes = eight::combine(&state, lane, rest);
+            combined.extend_from_slice(&bytes);
+            rest = &rest[64..];
+            number = number.wrapping_add(1);
+        }
+    }
     while !rest.is_empty() {
         let mask = mask(key, number, nonce);
         let count = if rest.len() < 64 { rest.len() } else { 64 };
