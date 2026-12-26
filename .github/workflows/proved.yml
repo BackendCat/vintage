@@ -48,11 +48,11 @@ jobs:
       - name: Proved build of the library, its packages, the program and the example
         run: bazel build --jobs=4 --local_resources=memory=12288 //...
 
-      - name: Archive of the program from the proved build
+      - name: Pack twice and try the example in an empty folder
         run: |
           libraries=$(bazel info output_base)/external
           PASSHASH=$libraries/passhash+ RATCHET=$libraries/ratchet+ \
-            tools/release.sh "$VERSION" bazel-bin/programs/vintage_cli/vintage_cli
+            tests/archive.sh "$VERSION" bazel-bin/programs/vintage_cli/vintage_cli
 
       # Before a program by others runs here, since that could change the archive. A test that fails later still ends this job,
       # and then nothing is signed.

@@ -48,7 +48,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          # The tag can have moved since this run began.
-          [ "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA" ]
+          # Resolve the tag itself, including annotated tags. A branch can have the same name.
+          object=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | .type + " " + .sha')
+          while [[ $object == tag\ * ]]; do
+            object=$(gh api "repos/$GH_REPO/git/tags/${object#tag }" --jq '.object | .type + " " + .sha')
+          done
+          [[ $object == "commit $GITHUB_SHA" ]]
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
             --title "${GITHUB_REPOSITORY#*/} ${GITHUB_REF_NAME#v}" --notes "Built from $GITHUB_SHA." ./*.tar.gz ./*.sha256
