@@ -1,11 +1,12 @@
 //! Where the bytes go.
 //!
-//! A file is written under a hidden name in the same folder, and gets its own name only when it is whole and on the disk. So
-//! until then what was there stays. Whatever isn't a regular file, such as a pipe, gets each part at once.
+//! A file is written without a name, and gets one only when it is whole and on the disk. So until then what was there stays,
+//! and if the program is killed, the system throws the parts away. A file system that has no such files gets one under a hidden
+//! name in the same folder. Whatever isn't a regular file, such as a pipe, gets each part at once.
 
 use crate::failure::{Failure, NOT_SYNCED, NOT_WHOLE, at, refused, shown};
 use crate::input::Stop;
-use crate::renaming::{is_unsupported, rename_new};
+use crate::renaming::{is_unsupported, link_new, new_unnamed, rename_new};
 use crate::rights::Rights;
 use randomness::random_key;
 use std::fs::{self, File, OpenOptions};
@@ -34,6 +35,8 @@ enum Place {
 struct Hidden {
     file: File,
     hidden: PathBuf,
+    /// Whether something has the name `hidden`.
+    is_named: bool,
     path: PathBuf,
     folder: PathBuf,
     naming: Naming,
@@ -93,7 +96,7 @@ impl Output {
 
     /// The end of the work: with all that was written, or with nothing if it failed.
     pub fn close(self, done: Result<(), Failure>) -> Result<(), Failure> {
-        let Hidden { file, hidden, path, folder, naming, .. } = match self.place {
+        let Hidden { file, hidden, mut is_named, path, folder, naming, .. } = match self.place {
             Place::Hidden(hidden) => hidden,
             _ => {
                 return done.map_err(|failure| {
@@ -107,17 +110,26 @@ impl Output {
         };
         let named = done.and_then(|()| {
             file.sync_all().map_err(|error| at(&path, &error))?;
-            give_name(&hidden, &path, &naming)
+            if is_named {
+                return give_name(&hidden, &path, &naming);
+            }
+            if matches!(naming, Naming::Replace) {
+                // Nothing but a file with a name can take the place of another one.
+                link_new(&file, &hidden).map_err(|error| at(&path, &error))?;
+                is_named = true;
+                return give_name(&hidden, &path, &naming);
+            }
+            link_new(&file, &path).map_err(|error| if error.kind() == ErrorKind::AlreadyExists { is_there(&path) } else { at(&path, &error) })
         });
         match named {
-            // Only now is the name on the disk too.
-            Ok(()) => File::open(&folder).and_then(|folder| folder.sync_all()).map_err(|error| {
+            // Only now is the name on the disk too. The file has one more name than when it was synced.
+            Ok(()) => file.sync_all().and_then(|()| File::open(&folder)).and_then(|folder| folder.sync_all()).map_err(|error| {
                 let path = shown(&path);
-                let message = format!("{path} is written and whole, but may not survive a power cut, since its folder can't be synced: {error}");
+                let message = format!("{path} is written and whole, but may not survive a power cut, since its name can't be synced: {error}");
                 Failure { message, status: NOT_SYNCED }
             }),
             Err(mut failure) => {
-                if let Err(error) = fs::remove_file(&hidden) {
+                if is_named && let Err(error) = fs::remove_file(&hidden) {
                     failure.message = format!("{}\n{} is left over: {error}", failure.message, shown(&hidden));
                 }
                 Err(failure)
@@ -173,7 +185,7 @@ fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
     hide(path, rights, mode, naming, stop)
 }
 
-/// Makes the hidden file. From here on, `stop` listens.
+/// Makes the file that nobody sees yet. From here on, `stop` listens.
 fn hide(path: PathBuf, rights: Option<Rights>, mode: u32, naming: Naming, stop: &mut Stop) -> Result<Place, Failure> {
     if path.file_name().is_none() {
         return Err(refused(format!("{} is not the name of a file", shown(&path))));
@@ -188,17 +200,21 @@ fn hide(path: PathBuf, rights: Option<Rights>, mode: u32, naming: Naming, stop: 
 
     stop.listen()?;
     let mode = if rights.is_some() { FOR_OWNER } else { mode };
-    let file = OpenOptions::new().write(true).create_new(true).mode(mode).open(&hidden).map_err(|error| {
+    let unnamed = new_unnamed(&folder, mode);
+    let is_named = unnamed.is_err();
+    let file = unnamed.or_else(|_| OpenOptions::new().write(true).create_new(true).mode(mode).open(&hidden)).map_err(|error| {
         refused(format!("{}: no new file can be made in this folder, and the output is one until it is whole: {error}", shown(&folder)))
     })?;
     if let Some(rights) = rights {
         if let Err(error) = rights.give(&file) {
-            let _ = fs::remove_file(&hidden);
+            if is_named {
+                let _ = fs::remove_file(&hidden);
+            }
             let path = shown(&path);
             return Err(refused(format!("{path}: a new file can't get the owner and the rights of this one, so take another name: {error}")));
         }
     }
-    Ok(Place::Hidden(Hidden { file, hidden, path, folder, naming, left: most_bytes() }))
+    Ok(Place::Hidden(Hidden { file, hidden, is_named, path, folder, naming, left: most_bytes() }))
 }
 
 /// The longest file that the user may write, as `ulimit -f` sets it. The system would end the program for one byte more, and

@@ -1,15 +1,19 @@
-//! A new name for a file, without replacing another one.
+//! A new name for a file, without replacing another one, and files that have none yet.
 
 ghost { from Rattle.std.specs.System.Linux use is_string };
 
+use std::fs::{self, File, OpenOptions};
 use std::io;
+use std::os::fd::AsRawFd;
 use std::os::linux;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 /// Stands for the folder of the process, for paths that don't start at the root.
 const HERE: u32 = 0xffff_ff9c;
 const NO_REPLACE: u32 = 1;
+const OPEN_FILES: &str = "/proc/self/fd";
 /// With its zero at the end.
 const MOST_PATH_BYTES: usize = 4096;
 
@@ -23,6 +27,27 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     let old = terminated(from.as_os_str().as_bytes()).ok_or_else(too_long)?;
     let new = terminated(to.as_os_str().as_bytes()).ok_or_else(too_long)?;
     match linux::renameat2(HERE, &old, HERE, &new, NO_REPLACE).wrapping_neg() as i32 {
+        0 => Ok(()),
+        code => Err(io::Error::from_raw_os_error(code)),
+    }
+}
+
+/// A file in the folder that has no name. It is gone with the program, unless `link_new` gives it one.
+pub fn new_unnamed(folder: &Path, mode: u32) -> io::Result<File> {
+    // With the bit for a folder, so that a system that doesn't know the other one makes no file.
+    const UNNAMED: i32 = 0o20_200_000;
+    // Without it there is no way to name the file later.
+    fs::metadata(OPEN_FILES)?;
+    OpenOptions::new().write(true).custom_flags(UNNAMED).mode(mode).open(folder)
+}
+
+/// Gives an unnamed file its name. It fails if something has that name.
+pub fn link_new(file: &File, to: &Path) -> io::Result<()> {
+    const FOLLOW: u32 = 0x400;
+    let too_long = || io::Error::other("the path is too long");
+    let open = terminated(format!("{OPEN_FILES}/{}", file.as_raw_fd()).as_bytes()).ok_or_else(too_long)?;
+    let new = terminated(to.as_os_str().as_bytes()).ok_or_else(too_long)?;
+    match linux::linkat(HERE, &open, HERE, &new, FOLLOW).wrapping_neg() as i32 {
         0 => Ok(()),
         code => Err(io::Error::from_raw_os_error(code)),
     }

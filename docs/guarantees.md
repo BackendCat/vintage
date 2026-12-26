@@ -59,8 +59,9 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 |---|---|---|
 | With `-o FILE`, nothing appears under that name before all of it was checked and is on the disk. Until then an old FILE stays as it was | tests | `outputs.py`, Where the output goes |
 | The same if it is refused, the disk is full, a limit for the size of files is reached (`ulimit -f`), or the program is stopped by Ctrl+C, `kill`, a closed terminal, SIGUSR1 or SIGUSR2. Nothing is left over then, or the message names the hidden file that can't be removed | tests; the full disk by that limit and by a write that fails | `outputs.py`, Where the output goes, Interrupted; `steps.py` |
-| Wherever the program is killed, the output has its old content or all of the new one | tests that kill it at each step; not a power cut | `steps.py` |
-| If the folder can't be synced, the new file is there and whole, and the status is 4: it may not survive a power cut | tests | `steps.py`; `outputs.py`, Where the output goes |
+| Wherever the program is killed, the output has its old content or all of the new one | tests that kill it at each step, and lives by chance; not a power cut | `steps.py`; `lives.py` |
+| If the file system has files without a name, no part of a file is left over then. A whole one can be, but only if FILE was there before: it has a hidden name for the one step in which it takes the place of the old one | the same | the same |
+| If the folder, or the file under its new name, can't be synced, the new file is there and whole, and the status is 4: it may not survive a power cut | tests | `steps.py`; `outputs.py`, Where the output goes |
 | A signal that is ignored when the program starts, as by `nohup`, doesn't stop it, if `/proc` is there to tell | tests | `outputs.py`, Interrupted |
 | A FILE that is replaced keeps its owner, its group, what each may read, write and execute, and its access list. If the new one can't get them, it is refused | tests for all but the owner, which would need root | `outputs.py`, Where the output goes |
 | A decrypted file that is new can be read and written by its owner alone. Other outputs get the rights that the system gives to new files | tests | the same |
@@ -186,8 +187,10 @@ About files:
 - **An old file behind `>`.** The shell empties it first.
 - **A file of keys behind a pipe.** `cat key.txt | vintage keygen -y > key.txt` loses it.
 - **That a content does no harm,** for instance to what a terminal shows.
-- **That nothing is left after `kill -9`, a power cut, too little memory, or a signal that isn't named above** (such as SIGALRM). A hidden file `.vintage-...` can
-  stay beside the output. Delete it: it may hold decrypted content or a secret key.
+- **That nothing is left after `kill -9`, a power cut, too little memory, or a signal that isn't named above** (such as SIGALRM). Two windows are left. If the
+  file system has no files without a name (`O_TMPFILE`; NFS has none), or `/proc` is not there, a hidden file `.vintage-...` holds what was written so far.
+  And if an old FILE is replaced, the new one has such a name for a moment when it is whole, since Linux can't put a file without a name in the place of
+  another one. Delete what is left: it may hold decrypted content or a secret key.
 
 About the program:
 

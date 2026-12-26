@@ -6,6 +6,7 @@ import signal
 import stat
 import subprocess
 import time
+from pathlib import Path
 
 from kit import ENVIRONMENT, PROGRAM, WORK, check, report, run, vintage, written
 from samples import PIECE, content, expects, file, keys, leaves_nothing, old_file, old_keys, plain, recipient, sealed
@@ -133,11 +134,18 @@ for mode, warns in (0o644, True), (0o640, True), (0o600, False):
 
 
 def begin(process):
-    """Comes back when the program has its hidden file and waits for more."""
+    """Comes back when the program has begun its new file and waits for more. The file has no name where the file system can do that, and the program
+    keeps its open files from us. But the system says which signals it waits for, and it does so from just before it makes the file."""
     process.stdin.write(sealed[:2 * PIECE])
     process.stdin.flush()
-    while not any(path.name.startswith(".vintage-") for path in WORK.iterdir()):
+    while not waits_for(process, signal.SIGTERM):
         time.sleep(0.01)
+    time.sleep(0.05)
+
+
+def waits_for(process, number):
+    lines = dict(line.split(":\t", 1) for line in Path(f"/proc/{process.pid}/status").read_text().splitlines())
+    return any(int(lines[what], 16) >> (number - 1) & 1 for what in ("SigBlk", "SigCgt"))
 
 
 for number in signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT, signal.SIGUSR1, signal.SIGUSR2:
