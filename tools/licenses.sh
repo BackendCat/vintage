@@ -4,6 +4,7 @@
 # Rattle's library is linked into each program. Not every part of it is in this one, but all its licences are given, since
 # that is simpler to keep true than a choice. The same goes for the two libraries.
 set -euo pipefail
+shopt -s lastpipe  # Keep the table of printed texts across pipelines.
 
 cd "$(dirname "$0")/.."
 upstream=.cache/upstream
@@ -25,21 +26,24 @@ print() {
 }
 # Every licence and notice below the folder $2, under the name $1.
 print_all() {
-  while IFS= read -r -d '' file; do
-    print "$1: ${file#"$2/"}" "$file"
-  done < <(find -L "$2" \( -name .cache -o -name .scratch -o -name 'bazel-*' -o -name tests \) -prune -o -type f \
-    \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' -o -path '*/licenses/*' \) -print0 | LC_ALL=C sort -z)
+  find -L "$2" \( -name .cache -o -name .scratch -o -name 'bazel-*' -o -name tests \) -prune -o -type f \
+    \( -iname 'license*' -o -iname 'notice*' -o -iname 'copying*' -o -path '*/licenses/*' \) -print0 | LC_ALL=C sort -z |
+    while IFS= read -r -d '' file; do
+      print "$1: ${file#"$2/"}" "$file"
+    done
 }
 print "curdle, https://github.com/oddurs/curdle, for Poly1305" sealing/licenses/curdle-MIT
 print "RustCrypto, https://github.com/RustCrypto/stream-ciphers, for ChaCha20" sealing/licenses/chacha20-MIT
 print_all "rattle-mlkem, https://github.com/mikekelly/rattle-mlkem" third_party/rattle-mlkem
 print_all "rattle-sha3, https://github.com/mikekelly/rattle-sha3" third_party/rattle-sha3
+print "rattle-x25519mlkem768, for the proofs of key checks" third_party/rattle-x25519mlkem768.LICENSE
 print_all "passhash, https://github.com/BackendCat/passhash" "$1"
 print_all "ratchet, https://github.com/BackendCat/ratchet" "$2"
 print "Rattle, https://github.com/anthropics/rattle" $upstream/LICENSE
 print "Rattle: NOTICE" $upstream/NOTICE
 print "Rattle: rattle/NOTICE" $upstream/rattle/NOTICE
-while IFS= read -r -d '' file; do
-  print "Rattle: ${file#"$upstream/"}" "$file"
-done < <(find $upstream/rattle/library $upstream/rattle/third_party/{bumpalo,crossbeam,fdlibm,flume,rustix} -type f -path '*/third_party/*' ! -name '*.rt' \
-  \( -iname '*license' -o -iname 'license*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' \) -print0 | LC_ALL=C sort -z)
+find $upstream/rattle/library $upstream/rattle/third_party/{bumpalo,crossbeam,fdlibm,flume,rustix} -type f -path '*/third_party/*' ! -name '*.rt' \
+  \( -iname '*license' -o -iname 'license*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' \) -print0 | LC_ALL=C sort -z |
+  while IFS= read -r -d '' file; do
+    print "Rattle: ${file#"$upstream/"}" "$file"
+  done
