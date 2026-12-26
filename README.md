@@ -112,7 +112,7 @@ For existing files the terminal can still cut the line at 4095 bytes. Only decry
 Key files may be at most 16 MiB each, including any encryption wrapper.
 Use a separate public key file with `-R` for unattended backups.
 
-`-a` writes text for mail. `--help` has the rest. Options are those of age and age-keygen 1.4.0, without `-j` for plugins.
+`-a` writes text. Compared with age and age-keygen 1.4.0, Vintage adds `--max-work-factor` for decryption and omits `-j` for plugins.
 
 - **With `-o` and a regular file,** the old file stays until the new one is complete. The shell truncates an existing file behind `>` before vintage starts.
 - **To a pipe or device,** each piece goes out once it was checked, and the end can be missing. So look at the status:
