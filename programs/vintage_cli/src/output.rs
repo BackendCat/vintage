@@ -12,8 +12,9 @@ use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-const FOR_ALL: u32 = 0o666;
-const FOR_OWNER: u32 = 0o600;
+/// Less what the user's `umask` takes away.
+pub const FOR_ALL: u32 = 0o666;
+pub const FOR_OWNER: u32 = 0o600;
 
 pub struct Output {
     place: Place,
@@ -36,11 +37,11 @@ struct Hidden {
 }
 
 impl Output {
-    /// From here on, `stop` listens if there is a hidden file.
-    pub fn open(path: Option<&Path>, stop: &mut Stop) -> Result<Output, Failure> {
+    /// `mode` is for a file that is new. From here on, `stop` listens if there is a hidden file.
+    pub fn open(path: Option<&Path>, mode: u32, stop: &mut Stop) -> Result<Output, Failure> {
         let place = match path {
             None => Place::Standard,
-            Some(path) => place(path, stop)?,
+            Some(path) => place(path, mode, stop)?,
         };
         Ok(Output { place, has_sent: false })
     }
@@ -97,7 +98,7 @@ impl Output {
     }
 }
 
-fn place(path: &Path, stop: &mut Stop) -> Result<Place, Failure> {
+fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
     let failed = |error: io::Error| at(path, &error);
     // So that a link stays one, and what it leads to is replaced.
     let (path, rights) = match fs::canonicalize(path) {
@@ -125,7 +126,7 @@ fn place(path: &Path, stop: &mut Stop) -> Result<Place, Failure> {
     let hidden = folder.join(format!(".vintage-{digits}"));
 
     stop.listen()?;
-    let mode = if rights.is_some() { FOR_OWNER } else { FOR_ALL };
+    let mode = if rights.is_some() { FOR_OWNER } else { mode };
     let file = OpenOptions::new().write(true).create_new(true).mode(mode).open(&hidden).map_err(|error| {
         refused(format!("{}: no new file can be made in this folder, and the output is one until it is whole: {error}", shown(&folder)))
     })?;

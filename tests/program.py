@@ -180,6 +180,11 @@ if other_groups:
     os.chown(out, -1, other_groups[0])
     check("over an old file of another group", vintage("-d", "-i", keys, "-o", out, file)[:2], (0, b""))
     check("over an old file: its group", (out.stat().st_gid, stat.S_IMODE(out.stat().st_mode)), (other_groups[0], 0o640))
+out.unlink()
+for arguments, mode in ((["-d", "-i", keys, "-o", out, file], 0o600), (["-r", recipient, "-o", out, plain], 0o644)):
+    check(f"a new file, {arguments[0]}", (vintage(*arguments, preexec_fn=lambda: os.umask(0o022))[0], stat.S_IMODE(out.stat().st_mode)), (0, mode))
+    out.unlink()
+written("out", b"old").chmod(0o640)
 (WORK / "link").symlink_to("out")
 out.write_bytes(b"old")
 check("through a link", vintage("-d", "-i", keys, "-o", "link", file)[:2], (0, b""))

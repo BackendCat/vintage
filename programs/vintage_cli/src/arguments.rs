@@ -41,8 +41,9 @@ hide it: `vintage.sh` beside this program sees to that.
 
 Whoever has your public key can encrypt a file to you, and nothing in the file says who it was.
 
-Decrypting to a file, nothing appears under its name until all of it was checked. To the standard output, a device or a pipe,
-each part goes out as soon as it was checked, and the end can still be missing. So look at the status before you use what came:
+Decrypting to a file, nothing appears under its name until all of it was checked, and a new one is for you alone. To the
+standard output, a device or a pipe, each part goes out as soon as it was checked, and the end can still be missing. So look
+at the status before you use what came:
 
 ends with 0  it was done
           1  it was refused, and nothing came out

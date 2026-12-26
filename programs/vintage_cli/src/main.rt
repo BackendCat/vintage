@@ -18,7 +18,7 @@ use failure::{Failure, note, refused, wrong_call};
 use header::Stanza;
 use input::{Input, Stop, are_same};
 use key_files::{PublicKey, identities, new_pair, public_of, recipient, recipients};
-use output::{Output, write_new};
+use output::{FOR_ALL, FOR_OWNER, Output, write_new};
 use randomness::random_key;
 use std::env;
 use std::io::{self, IsTerminal, Write};
@@ -84,7 +84,7 @@ fn encrypt(call: &Call, to: &To) -> Result<(), Failure> {
     })?;
 
     let mut stop = Stop::new();
-    let mut output = Output::open(call.output.as_deref(), &mut stop)?;
+    let mut output = Output::open(call.output.as_deref(), FOR_ALL, &mut stop)?;
     let done = seal(sealer, &start, to.is_text, &mut input, &mut output, &stop);
     output.close(done)
 }
@@ -207,7 +207,7 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
     };
 
     let (mut opener, first) = Opener::new(&identities, from.most_work).push(&held).map_err(words)?;
-    let mut output = match Output::open(call.output.as_deref(), &mut stop) {
+    let mut output = match Output::open(call.output.as_deref(), FOR_OWNER, &mut stop) {
         Ok(output) => output,
         Err(failure) => {
             opener.abandon();
@@ -343,7 +343,7 @@ fn public_keys(call: &Call) -> Result<(), Failure> {
     let identities = identities(call.input.as_deref())?;
     let text: String = identities.iter().filter_map(public_of).map(|key| format!("{}\n", key.text())).collect();
     let mut stop = Stop::new();
-    let mut output = Output::open(call.output.as_deref(), &mut stop)?;
+    let mut output = Output::open(call.output.as_deref(), FOR_ALL, &mut stop)?;
     let done = output.write(text.as_bytes());
     output.close(done)
 }
@@ -365,7 +365,7 @@ fn check_output(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
 
 fn print(text: &str) -> Result<(), Failure> {
     let mut stop = Stop::new();
-    Output::open(None, &mut stop)?.write(text.as_bytes())
+    Output::open(None, FOR_ALL, &mut stop)?.write(text.as_bytes())
 }
 
 /// Seconds since 1970 as RFC 3339 writes them, in UTC.
