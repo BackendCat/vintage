@@ -1,0 +1,389 @@
+-- Key checks from Mike Kelly's rattle-x25519mlkem768 (MIT).
+-- See third_party/README.md and third_party/rattle-x25519mlkem768.LICENSE.
+-- Use vintage's existing proofs for the lengths of encodings.
+--
+-- The modulus checks pass because ByteEncode₁₂ writes each coefficient mod q: decoding what it
+-- wrote and encoding again gives the same bytes (`poly-roundtrip`), whatever the polynomial.
+--
+-- The facts on the twin's bit packing in the first section are copied from rattle-mlkem's
+-- mlkem/proofs/Encoding.antt and mlkem/proofs/ModCheck.antt (at fbf0383; MIT, Copyright (c)
+-- 2026 Mike Kelly), where they are proved for that crate's own goals: a crate's proofs/ cannot
+-- be imported by another crate.
+
+from Rattle.hybrid.specs.Lemmas.Lengths use length_bits, length_encoded, length_vector
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, inl, inr, length, not, refl, take, true, ℕ, ◌%◌, ◌&&◌,
+    ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.Bits use test_bit, test_bit-div-two-pow, test_bit-suc, test_bit-zero, two-pow-pos
+from native.Bool use eqb-eq-true_iff
+from native.Nat use
+    add-mul-mod_self_right, div-div-eq-div-mul, div-one, mod-add-div, mod-eq_of_lt, mod-lt, mod-one,
+    pow-suc
+from native.List use
+    drop-drop, drop-eq-get_or-cons, drop_left, get_or, get_or-append, get_or-append_right, get_or-drop,
+    length-append, length-drop, length-map, length-replicate, length-set, length-take_of_le, replicate,
+    set, take-add,
+    take_left, take_of_length-le
+from std.List use append_assoc, map, map-map
+from std.Path use ap, ap₂, sym, ◌∙◌
+from Rattle.fips202.specs.Fips202 use indices, of_fn, sha3_256, sha3_512
+from Rattle.sha3.specs.Lemmas.Output use length-of_fn, output-length, output-sha3_256, output-sha3_512
+from Rattle.fips203.specs.Fips203 use
+    BitsToBytes, BitsToBytes_i, ByteDecode, ByteDecode_i, ByteEncode, ByteEncode_i, ByteEncode_j, BytesToBits,
+    Decaps_KeyCheck, Encaps_KeyCheck, G, H, K_PKE_KeyGen, KeyGen_internal,
+    ML_KEM_768, MulVectorNTT, NTT, PRF, SampleMatrix, SamplePolyCBD, SampleVector, SampleVector_i,
+    bits_value, bytes_eq, concat, m, poly_add, slice,
+    vec_ByteDecode, vec_ByteEncode, vec_NTT, vec_add, vec_at, vec_zero
+from Rattle.mlkem.specs use dk_accepted, modulus_check
+
+-- ── The twin's bit packing (from rattle-mlkem's Encoding.antt and ModCheck.antt) ──────────
+
+bit0 : (a : ℕ) → not (eqb (a % 2) 0) ≡ test_bit a 0
+bit0 a =
+  let cases : (a % 2 ≡ 0) ⊎ (a % 2 ≡ 1) = omega in
+  sym (elim cases [ inl z ↦ rw (test_bit-zero a, z) refl | inr o ↦ rw (test_bit-zero a, o) refl ])
+
+BEj-length : (n a : ℕ) → length (ByteEncode_j n a) ≡ n
+BEj-length zero a = refl
+BEj-length (suc n) a = ap suc (BEj-length n ((a - a % 2) / 2))
+
+BEj-at : (n a j : ℕ) → j < n → get_or (ByteEncode_j n a) j false ≡ test_bit a j
+BEj-at zero a j lt = absurd (omega lt)
+BEj-at (suc n) a zero lt = bit0 a
+BEj-at (suc n) a (suc j) lt =
+  let half : (a - a % 2) / 2 ≡ a / 2 = omega in
+  BEj-at n ((a - a % 2) / 2) j (omega lt) ∙ ap (λ x. test_bit x j) half ∙ sym (test_bit-suc a j)
+
+-- The bits of a byte, as BytesToBits lists them, from bit s on.
+test_bits : (x s n : ℕ) → map (λ j. test_bit x j) (indices s n) ≡ ByteEncode_j n (x / 2 ^ s)
+test_bits x s zero = refl
+test_bits x s (suc n) =
+  let y = x / 2 ^ s in
+  let s0 : s + 0 ≡ s = omega in
+  let hd : test_bit x s ≡ not (eqb (y % 2) 0) = sym (bit0 y ∙ test_bit-div-two-pow s x 0 ∙ ap (test_bit x) s0) in
+  let e : (y - y % 2) / 2 ≡ x / 2 ^ (suc s) =
+    omega ∙ div-div-eq-div-mul x (2 ^ s) 2 ∙ ap (λ p. x / p) (sym (pow-suc 2 s)) in
+  let tl : map (λ j. test_bit x j) (indices (suc s) n) ≡ ByteEncode_j n ((y - y % 2) / 2) =
+    test_bits x (suc s) n ∙ ap (ByteEncode_j n) (sym e) in
+  λ t. hd t ∷ tl t
+
+BytesToBits-cons : (x : ℕ) (B : List ℕ) → BytesToBits (x ∷ B) ≡ ByteEncode_j 8 x ++ BytesToBits B
+unfolding BytesToBits
+BytesToBits-cons x B = ap (λ l. l ++ BytesToBits B) (test_bits x 0 8 ∙ ap (ByteEncode_j 8) (div-one x))
+
+BytesToBits-nil : BytesToBits [] ≡ []
+unfolding BytesToBits
+BytesToBits-nil = refl
+
+-- a mod 2^(n + 1) from its bit 0 and a / 2 mod 2^n.
+mod-two-pow-suc : (a n : ℕ) → a % 2 + 2 * ((a / 2) % 2 ^ n) ≡ a % 2 ^ (suc n)
+mod-two-pow-suc a n =
+  let p = 2 ^ n in
+  let pos : 0 < p = two-pow-pos n in
+  let s_lt : (a / 2) % p < p = mod-lt (a / 2) pos in
+  let one : a % 2 + 2 * (a / 2) ≡ a = mod-add-div a 2 in
+  let two : (a / 2) % p + p * ((a / 2) / p) ≡ a / 2 = mod-add-div (a / 2) p in
+  let whole : a ≡ (a % 2 + 2 * ((a / 2) % p)) + (a / 2) / p * (2 * p) = grind (one, two) in
+  let small : a % 2 + 2 * ((a / 2) % p) < 2 * p = omega s_lt in
+  let pw : 2 ^ (suc n) ≡ 2 * p = pow-suc 2 n ∙ grind in
+  sym (rw (pw) (ap (λ v. v % (2 * p)) whole ∙ add-mul-mod_self_right _ _ _ ∙ mod-eq_of_lt small))
+
+-- bits_value n off L reads a number whose bits are L's from off on.
+bits_value-of : (n off : ℕ) (L : List Bool) (a : ℕ)
+  → ((j : ℕ) → j < n → get_or L (off + j) false ≡ test_bit a j) → bits_value n off L ≡ a % 2 ^ n
+bits_value-of zero off L a h = sym (mod-one a)
+bits_value-of (suc n) off L a h =
+  let first : get_or L off false ≡ test_bit a 0 = ap (λ k. get_or L k false) (omega) ∙ h 0 (omega) in
+  let rest : bits_value n (suc off) L ≡ (a / 2) % 2 ^ n =
+    bits_value-of n (suc off) L (a / 2) (λ j lt.
+      ap (λ k. get_or L k false) (omega) ∙ h (suc j) (omega lt) ∙ test_bit-suc a j) in
+  let bit : cond (test_bit a 0) 1 0 ≡ a % 2 =
+    let cases : (a % 2 ≡ 0) ⊎ (a % 2 ≡ 1) = omega in
+    elim cases [ inl z ↦ rw (test_bit-zero a, z) refl | inr o ↦ rw (test_bit-zero a, o) refl ] in
+  rw (first, rest, bit) (mod-two-pow-suc a n)
+
+cond-le : (x : Bool) → cond x 1 0 ≤ 1
+cond-le true = omega
+cond-le false = omega
+
+head-bit : (x : Bool) → not (eqb (cond x 1 0) 0) ≡ x
+head-bit true = refl
+head-bit false = refl
+
+-- The n bits that bits_value reads, as ByteEncode_j lists them.
+BEj-bits_value : (n off : ℕ) (L : List Bool) → off + n ≤ length L
+  → ByteEncode_j n (bits_value n off L) ≡ take n (drop off L)
+BEj-bits_value zero off L h = refl
+BEj-bits_value (suc n) off L h =
+  let x = get_or L off false in
+  let c : ℕ = cond x 1 0 in
+  let v = bits_value n (suc off) L in
+  let cl : c ≤ 1 = cond-le x in
+  let m2 : (c + 2 * v) % 2 ≡ c = omega cl in
+  let dv : (c + 2 * v - (c + 2 * v) % 2) / 2 ≡ v = omega (cl, m2) in
+  let hd : not (eqb ((c + 2 * v) % 2) 0) ≡ x = ap (λ k. not (eqb k 0)) m2 ∙ head-bit x in
+  let tl : ByteEncode_j n ((c + 2 * v - (c + 2 * v) % 2) / 2) ≡ take n (drop (suc off) L) =
+    ap (ByteEncode_j n) dv ∙ BEj-bits_value n (suc off) L (omega h) in
+  ap₂ (λ a l. a ∷ l) hd tl ∙ ap (take (suc n)) (sym (drop-eq-get_or-cons L off false (omega h)))
+
+-- BitsToBytes, then BytesToBits, gives the bits back.
+BytesToBits-BitsToBytes_i : (k : ℕ) (b : List Bool) → 8 * k ≤ length b
+  → BytesToBits (BitsToBytes_i k b) ≡ take (8 * k) b
+BytesToBits-BitsToBytes_i zero b h = BytesToBits-nil
+BytesToBits-BitsToBytes_i (suc k) b h =
+  BytesToBits-cons (bits_value 8 0 b) (BitsToBytes_i k (drop 8 b))
+    ∙ ap₂ (λ x y. x ++ y) (BEj-bits_value 8 0 b (omega h))
+        (BytesToBits-BitsToBytes_i k (drop 8 b) (omega (h, length-drop 8 b)))
+    ∙ sym (take-add 8 (8 * k) b)
+    ∙ ap (λ n. take n b) (let e : 8 + 8 * k ≡ 8 * suc k = omega in e)
+
+BEi12-at : (n s : ℕ) (F : List ℕ) (t j : ℕ) → t < n → j < 12
+  → get_or (ByteEncode_i n 12 s F) (12 * t + j) false ≡ test_bit (get_or F (s + t) 0 % 3329) j
+BEi12-at zero s F t j ht hj = absurd (omega ht)
+BEi12-at (suc n) s F zero j ht hj =
+  let A = ByteEncode_j 12 (get_or F s 0 % m 12) in
+  get_or-append A (ByteEncode_i n 12 (suc s) F) false (12 * 0 + j) (omega (BEj-length 12 (get_or F s 0 % m 12), hj))
+    ∙ ap (λ k. get_or A k false) (let e : 12 * 0 + j ≡ j = omega in e)
+    ∙ BEj-at 12 (get_or F s 0 % m 12) j hj
+    ∙ ap (λ k. test_bit (get_or F k 0 % 3329) j) (let e : s ≡ s + 0 = omega in e)
+BEi12-at (suc n) s F (suc t) j ht hj =
+  let A = ByteEncode_j 12 (get_or F s 0 % m 12) in
+  let lA : length A ≡ 12 = BEj-length 12 (get_or F s 0 % m 12) in
+  get_or-append_right A (ByteEncode_i n 12 (suc s) F) false (12 * suc t + j) (omega lA)
+    ∙ ap (λ k. get_or (ByteEncode_i n 12 (suc s) F) k false) (let e : 12 * suc t + j - length A ≡ 12 * t + j = omega lA in e)
+    ∙ BEi12-at n (suc s) F t j (omega ht) hj
+    ∙ ap (λ k. test_bit (get_or F k 0 % 3329) j) (let e : suc s + t ≡ s + suc t = omega in e)
+
+-- Coefficient j of ByteDecode_i reads the d bits from bit j·d on.
+BDi-at : (n d : ℕ) (b : List Bool) (j : ℕ) → j < n
+  → get_or (ByteDecode_i n d b) j 0 ≡ bits_value d 0 (drop (j * d) b) % m d
+BDi-at zero d b j lt = absurd (omega lt)
+BDi-at (suc n) d b zero lt =
+  let e : zero * d ≡ 0 = omega in
+  ap (λ k. bits_value d 0 (drop k b) % m d) (sym e)
+BDi-at (suc n) d b (suc j) lt =
+  BDi-at n d (drop d b) j (omega lt)
+    ∙ ap (λ l. bits_value d 0 l % m d) (drop-drop (j * d) d b ∙ ap (λ k. drop k b) e)
+  where
+    e : d + j * d ≡ suc j * d
+    e = omega
+
+bytes_eq-refl : (a : List ℕ) → bytes_eq a a ≡ true
+bytes_eq-refl [] = refl
+bytes_eq-refl (x ∷ xs) =
+  let e : eqb x x ≡ true = (eqb-eq-true_iff x x).1 refl in
+  rw (e, bytes_eq-refl xs) refl
+
+-- ── ByteEncode and ByteDecode ────────────────────────────────────────────────────────────
+
+-- ByteEncode₁₂ reads each coefficient mod q, so two polynomials that agree mod q encode alike.
+BEi12-ext : (n s : ℕ) (F Q : List ℕ)
+  → ((i : ℕ) → i < n → get_or Q (s + i) 0 % 3329 ≡ get_or F (s + i) 0 % 3329)
+  → ByteEncode_i n 12 s Q ≡ ByteEncode_i n 12 s F
+BEi12-ext zero s F Q h = refl
+BEi12-ext (suc n) s F Q h =
+  let s0 : s + 0 ≡ s = omega in
+  let h0 : get_or Q s 0 % m 12 ≡ get_or F s 0 % m 12 =
+    ap (λ k. get_or Q k 0 % 3329) (sym s0) ∙ h 0 (omega) ∙ ap (λ k. get_or F k 0 % 3329) s0 in
+  let rest : ByteEncode_i n 12 (suc s) Q ≡ ByteEncode_i n 12 (suc s) F =
+    BEi12-ext n (suc s) F Q (λ i hi.
+      let e : suc s + i ≡ s + suc i = omega in
+      ap (λ k. get_or Q k 0 % 3329) e ∙ h (suc i) (omega hi) ∙ ap (λ k. get_or F k 0 % 3329) (sym e)) in
+  ap₂ (λ a l. ByteEncode_j 12 a ++ l) h0 rest
+
+-- Decoding what ByteEncode₁₂ wrote, and encoding it again, gives the same bytes: the encoded
+-- 12-bit values are coefficients mod q, so each is below q, and ByteDecode₁₂ gives it back.
+pub poly-roundtrip : (F : List ℕ) → ByteEncode 12 (ByteDecode 12 (ByteEncode 12 F)) ≡ ByteEncode 12 F
+unfolding ByteEncode ByteDecode BitsToBytes
+poly-roundtrip F =
+  let E = ByteEncode_i 256 12 0 F in
+  let lE : length E ≡ 3072 = length_bits 256 12 0 F in
+  let X = BitsToBytes_i (length E / 8) E in
+  let b : BytesToBits X ≡ E =
+    BytesToBits-BitsToBytes_i (length E / 8) E (omega lE) ∙ take_of_length-le E {i = 8 * (length E / 8)} (omega lE) in
+  let D = ByteDecode_i 256 12 (BytesToBits X) in
+  let coef : (t : ℕ) → t < 256 → get_or D (0 + t) 0 % 3329 ≡ get_or F (0 + t) 0 % 3329 =
+    λ t ht.
+      let z : 0 + t ≡ t = omega in
+      let a = get_or F t 0 % 3329 in
+      let bv : bits_value 12 0 (drop (t * 12) E) ≡ a % 4096 =
+        bits_value-of 12 0 (drop (t * 12) E) a (λ j hj.
+          let e : t * 12 + (0 + j) ≡ 12 * t + j = omega in
+          get_or-drop (t * 12) E (0 + j) false
+            ∙ ap (λ k. get_or E k false) e
+            ∙ BEi12-at 256 0 F t j ht hj
+            ∙ ap (λ k. test_bit (get_or F k 0 % 3329) j) z) in
+      let dt : get_or D t 0 ≡ bits_value 12 0 (drop (t * 12) E) % 3329 =
+        BDi-at 256 12 (BytesToBits X) t ht ∙ ap (λ l. bits_value 12 0 (drop (t * 12) l) % 3329) b in
+      let small : a < 3329 = mod-lt (get_or F t 0) {m = 3329} (omega) in
+      let fin : bits_value 12 0 (drop (t * 12) E) % 3329 % 3329 ≡ a = omega (bv, small) in
+      ap (λ k. get_or D k 0 % 3329) z ∙ ap (λ v. v % 3329) dt ∙ fin ∙ ap (λ k. get_or F k 0 % 3329) (sym z) in
+  ap (λ l. BitsToBytes_i (length l / 8) l) (BEi12-ext 256 0 F D coef)
+
+-- ── The modulus check on encoded vectors ────────────────────────────────────────────────
+
+map-ext-ind : (f g : ℕ → List ℕ) (l : List ℕ) → ((i : ℕ) → f i ≡ g i) → map f l ≡ map g l
+map-ext-ind f g [] h = refl
+map-ext-ind f g (x ∷ l) h = ap₂ (λ a r. a ∷ r) (h x) (map-ext-ind f g l h)
+
+map-indices-suc : (f : ℕ → List ℕ) (k n : ℕ) → map f (indices (suc k) n) ≡ map (λ i. f (suc i)) (indices k n)
+map-indices-suc f k zero = refl
+map-indices-suc f k (suc n) = ap (λ l. f (suc k) ∷ l) (map-indices-suc f (suc k) n)
+
+-- The blocks of 384 bytes, each decoded and encoded again.
+abbrev blocks : ℕ → List ℕ → List ℕ
+blocks n B = concat (of_fn n (λ i. ByteEncode 12 (ByteDecode 12 (take 384 (drop (384 * i) B)))))
+
+blocks-suc : (n : ℕ) (B : List ℕ)
+  → blocks (suc n) B ≡ ByteEncode 12 (ByteDecode 12 (take 384 B)) ++ blocks n (drop 384 B)
+blocks-suc n B =
+  let Fg = λ (i : ℕ). ByteEncode 12 (ByteDecode 12 (take 384 (drop (384 * i) B))) in
+  let Fh = λ (i : ℕ). ByteEncode 12 (ByteDecode 12 (take 384 (drop (384 * i) (drop 384 B)))) in
+  let shift : (i : ℕ) → Fg (suc i) ≡ Fh i =
+    λ i. ap (λ l. ByteEncode 12 (ByteDecode 12 (take 384 l)))
+      (ap (λ k. drop k B) (let e : 384 * suc i ≡ 384 + 384 * i = omega in e) ∙ sym (drop-drop (384 * i) 384 B)) in
+  ap (λ l. Fg 0 ++ concat l) (map-indices-suc Fg 0 n ∙ map-ext-ind (λ i. Fg (suc i)) Fh (indices 0 n) shift)
+
+blocks-encoded : (v : List (List ℕ)) → blocks (length v) (vec_ByteEncode 12 v) ≡ vec_ByteEncode 12 v
+blocks-encoded [] = refl
+blocks-encoded (x ∷ v) =
+  let X = ByteEncode 12 x in
+  let R = vec_ByteEncode 12 v in
+  let lX : length X ≡ 384 = length_encoded 12 x in
+  let front : take 384 (X ++ R) ≡ X = ap (λ k. take k (X ++ R)) (sym lX) ∙ take_left X R in
+  let back : drop 384 (X ++ R) ≡ R = ap (λ k. drop k (X ++ R)) (sym lX) ∙ drop_left X R in
+  blocks-suc (length v) (X ++ R)
+    ∙ ap₂ (λ a c. ByteEncode 12 (ByteDecode 12 a) ++ blocks (length v) c) front back
+    ∙ ap (λ a. a ++ blocks (length v) R) (poly-roundtrip x)
+    ∙ ap (λ c. X ++ c) (blocks-encoded v)
+
+-- FIPS 203 §7.2's modulus check, ByteEncode₁₂(ByteDecode₁₂(B)) = B, passes on the encoding of
+-- any k polynomials.
+pub encoded-checked : (n : ℕ) (v : List (List ℕ)) → length v ≡ n
+  → bytes_eq (vec_ByteEncode 12 (vec_ByteDecode n 12 (vec_ByteEncode 12 v))) (vec_ByteEncode 12 v) ≡ true
+encoded-checked n v lv =
+  let B = vec_ByteEncode 12 v in
+  let V : vec_ByteEncode 12 (vec_ByteDecode n 12 B) ≡ blocks n B =
+    ap concat (map-map (ByteEncode 12) (λ i. ByteDecode 12 (take 384 (drop (384 * i) B))) (indices 0 n)) in
+  ap (λ l. bytes_eq l B) (V ∙ ap (λ k. blocks k B) (sym lv) ∙ blocks-encoded v) ∙ bytes_eq-refl B
+
+-- ── ML-KEM-768's keys ───────────────────────────────────────────────────
+
+sha3_512-length : (s : List ℕ) → length (sha3_512 s) ≡ 64
+sha3_512-length s = ap length (sym (output-sha3_512 s)) ∙ output-length 72 6 s 64 (omega) (omega) refl
+
+-- H gives 32 bytes, and so does each half of G.
+pub H-length : (s : List ℕ) → length (H s) ≡ 32
+unfolding H
+H-length s = ap length (sym (output-sha3_256 s)) ∙ output-length 136 6 s 32 (omega) (omega) refl
+
+pub G-length : (s : List ℕ) → (length (G s).0 ≡ 32) × (length (G s).1 ≡ 32)
+unfolding G
+G-length s =
+  let l = sha3_512-length s in
+  ( length-take_of_le 32 (sha3_512 s) (omega l)
+  , length-take_of_le 32 (drop 32 (sha3_512 s)) (omega (l, length-drop 32 (sha3_512 s))) )
+
+vec_add-length : (n : ℕ) (v w : List (List ℕ)) → length (vec_add n v w) ≡ n
+vec_add-length n v w = length-of_fn n (λ i. poly_add (vec_at v i) (vec_at w i))
+
+SVi-length : (n i η : ℕ) (s : List ℕ) (N : ℕ) (v : List (List ℕ))
+  → length (SampleVector_i n i η s N v).0 ≡ length v
+SVi-length zero i η s N v = refl
+SVi-length (suc n) i η s N v =
+  SVi-length n (suc i) η s (suc N) (set v i (SamplePolyCBD η (PRF η s N)))
+    ∙ length-set v i (SamplePolyCBD η (PRF η s N))
+
+SampleVector-length : (n η : ℕ) (s : List ℕ) (N : ℕ) → length (SampleVector n η s N).0 ≡ n
+SampleVector-length n η s N = SVi-length n 0 η s N (vec_zero n) ∙ length-replicate n (replicate 256 0)
+
+-- K-PKE.KeyGen's (ek, dk) for ML-KEM-768: the encodings of t̂ and of ŝ, three polynomials
+-- each, with ρ (32 bytes) after t̂'s.
+kpke-keygen : (d : List ℕ) → (t : List (List ℕ)) × (s : List (List ℕ)) × (ρ : List ℕ)
+  × (length t ≡ 3) × (length s ≡ 3) × (length ρ ≡ 32)
+  × (K_PKE_KeyGen ML_KEM_768 d ≡ (vec_ByteEncode 12 t ++ ρ, vec_ByteEncode 12 s))
+unfolding K_PKE_KeyGen
+kpke-keygen d =
+  let ρσ = G (d ++ [ 3 ]) in
+  let sN = SampleVector 3 2 ρσ.1 0 in
+  let eN = SampleVector 3 2 ρσ.1 sN.1 in
+  let s_hat = vec_NTT sN.0 in
+  let t_hat = vec_add 3 (MulVectorNTT 3 (SampleMatrix 3 ρσ.0) s_hat) (vec_NTT eN.0) in
+  ( t_hat, s_hat, ρσ.0
+  , vec_add-length 3 (MulVectorNTT 3 (SampleMatrix 3 ρσ.0) s_hat) (vec_NTT eN.0)
+  , length-map sN.0 NTT ∙ SampleVector-length 3 2 ρσ.1 0
+  , (G-length (d ++ [ 3 ])).0
+  , refl )
+
+-- ML-KEM.KeyGen_internal's ek = ByteEncode₁₂(t̂) ‖ ρ and dk = ByteEncode₁₂(ŝ) ‖ ek ‖ H(ek) ‖ z.
+keygen-parts : (d z : List ℕ) → (t : List (List ℕ)) × (s : List (List ℕ)) × (ρ : List ℕ)
+  × (length t ≡ 3) × (length s ≡ 3) × (length ρ ≡ 32)
+  × ((KeyGen_internal ML_KEM_768 d z).0 ≡ vec_ByteEncode 12 t ++ ρ)
+  × ((KeyGen_internal ML_KEM_768 d z).1
+      ≡ vec_ByteEncode 12 s ++ (vec_ByteEncode 12 t ++ ρ) ++ H (vec_ByteEncode 12 t ++ ρ) ++ z)
+unfolding KeyGen_internal
+keygen-parts d z =
+  let p = kpke-keygen d in
+  ( p.0, p.1, p.2, p.3, p.4, p.5
+  , ap (λ (q : List ℕ × List ℕ). q.0) p.6
+  , ap (λ (q : List ℕ × List ℕ). q.1 ++ q.0 ++ H q.0 ++ z) p.6 )
+
+-- ++ is left-associative: a ++ b ++ c ++ e is ((a ++ b) ++ c) ++ e.
+assoc3 : (a b c e : List ℕ) → a ++ b ++ c ++ e ≡ a ++ (b ++ (c ++ e))
+assoc3 a b c e = append_assoc (a ++ b) c e ∙ append_assoc a b (c ++ e)
+
+front : (b r : List ℕ) (e : ℕ) → length b ≡ e → take e (b ++ r) ≡ b
+front b r e l = ap (λ k. take k (b ++ r)) (sym l) ∙ take_left b r
+
+back : (b r : List ℕ) (e : ℕ) → length b ≡ e → drop e (b ++ r) ≡ r
+back b r e l = ap (λ k. drop k (b ++ r)) (sym l) ∙ drop_left b r
+
+-- FIPS 203 §7.2's check passes on a key whose first 1152 bytes encode three polynomials.
+ek-checked : (t : List (List ℕ)) (ρ : List ℕ) → length t ≡ 3
+  → Encaps_KeyCheck ML_KEM_768 (vec_ByteEncode 12 t ++ ρ) ≡ true
+unfolding Encaps_KeyCheck
+ek-checked t ρ lt =
+  let T = vec_ByteEncode 12 t in
+  let lT : length T ≡ 1152 = length_vector 12 t ∙ omega lt in
+  let f : slice (T ++ ρ) 0 1152 ≡ T = front T ρ 1152 lT in
+  ap (λ B. bytes_eq (vec_ByteEncode 12 (vec_ByteDecode 3 12 B)) B) f ∙ encoded-checked 3 t lt
+
+-- A key pair from KeyGen_internal passes FIPS 203 §7.2's check on ek.
+pub keygen-ek-checked : (d z : List ℕ) → Encaps_KeyCheck ML_KEM_768 (KeyGen_internal ML_KEM_768 d z).0 ≡ true
+keygen-ek-checked d z =
+  let p = keygen-parts d z in
+  ap (Encaps_KeyCheck ML_KEM_768) p.6 ∙ ek-checked p.0 p.2 p.3
+
+and3 : (a b c : Bool) → a ≡ true → b ≡ true → c ≡ true → (a && (b && c)) ≡ true
+and3 a b c ha hb hc = rw (ha, hb, hc) refl
+
+-- And rattle-mlkem's dk_accepted on dk: the modulus check on ŝ, FIPS 203 §7.2's check on the ek
+-- inside dk, and §7.3's hash check.
+pub keygen-dk-accepted : (d z : List ℕ) → dk_accepted ML_KEM_768 (KeyGen_internal ML_KEM_768 d z).1 ≡ true
+unfolding Decaps_KeyCheck
+keygen-dk-accepted d z =
+  let p = keygen-parts d z in
+  let T = vec_ByteEncode 12 p.0 in
+  let S = vec_ByteEncode 12 p.1 in
+  let ek = T ++ p.2 in
+  let h = H ek in
+  let dk = (KeyGen_internal ML_KEM_768 d z).1 in
+  let lT : length T ≡ 1152 = length_vector 12 p.0 ∙ omega p.3 in
+  let lS : length S ≡ 1152 = length_vector 12 p.1 ∙ omega p.4 in
+  let lek : length ek ≡ 1184 = length-append T p.2 ∙ omega (lT, p.5) in
+  let lh : length h ≡ 32 = H-length ek in
+  let dkr : dk ≡ S ++ (ek ++ (h ++ z)) = p.7 ∙ assoc3 S ek h z in
+  let after : drop 1152 dk ≡ ek ++ (h ++ z) = ap (drop 1152) dkr ∙ back S (ek ++ (h ++ z)) 1152 lS in
+  let s_part : slice dk 0 1152 ≡ S = ap (take 1152) dkr ∙ front S (ek ++ (h ++ z)) 1152 lS in
+  let ek_part : slice dk 1152 1184 ≡ ek = ap (take 1184) after ∙ front ek (h ++ z) 1184 lek in
+  let h_part : slice dk 2336 32 ≡ h =
+    ap (take 32) (sym (drop-drop 1184 1152 dk) ∙ ap (drop 1184) after ∙ back ek (h ++ z) 1184 lek)
+      ∙ front h z 32 lh in
+  let c1 : modulus_check ML_KEM_768 (slice dk 0 1152) ≡ true =
+    ap (modulus_check ML_KEM_768) s_part ∙ encoded-checked 3 p.1 p.4 in
+  let c2 : Encaps_KeyCheck ML_KEM_768 (slice dk 1152 1184) ≡ true =
+    ap (Encaps_KeyCheck ML_KEM_768) ek_part ∙ ek-checked p.0 p.2 p.3 in
+  let c3 : Decaps_KeyCheck ML_KEM_768 dk ≡ true =
+    ap₂ (λ a c. bytes_eq (H a) c) ek_part h_part ∙ bytes_eq-refl h in
+  and3 _ _ _ c1 c2 c3

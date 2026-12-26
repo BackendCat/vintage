@@ -15,3 +15,10 @@
 - What their contracts leave open: that a decapsulated secret is the encapsulated one. FIPS 203 itself has a chance of failure, 2^-164.8 for
   ML-KEM-768. `hybrid/specs/Lib.antt` names it as a premise, `LatticeAgrees`.
 - `NOTICE` and `PORTING.md` name files that are not copied. The licence of SymCrypt that `NOTICE` puts in `third_party/symcrypt` is in `symcrypt`.
+
+## rattle-x25519mlkem768
+
+- [Mike Kelly's Mlkem.antt](https://github.com/mikekelly/rattle-x25519mlkem768/blob/c8c8d2d246a15495bbecc78ee3558d9aa4800c10/x25519mlkem768/lemmas/Mlkem.antt)
+  supplies the key checks in `hybrid/lemmas/Generated.antt`. [MIT licence](rattle-x25519mlkem768.LICENSE).
+- Only the proofs for generated keys and their dependencies are included.
+  The encoding lengths use our existing proofs from `hybrid/lemmas/Lengths.antt`.

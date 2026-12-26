@@ -54,7 +54,7 @@ length_digits : (n a : ℕ) → length (ByteEncode_j n a) ≡ n
 length_digits zero a = refl
 length_digits (suc n) a = omega (length_digits n ((a - a % 2) / 2))
 
-length_bits : (n d i : ℕ) (f : List ℕ) → length (ByteEncode_i n d i f) ≡ n * d
+pub length_bits : (n d i : ℕ) (f : List ℕ) → length (ByteEncode_i n d i f) ≡ n * d
 length_bits zero d i f = omega
 length_bits (suc n) d i f =
     length-append (ByteEncode_j d (get_or f i 0 % m d)) (ByteEncode_i n d (suc i) f)
@@ -73,7 +73,7 @@ bytes_packed zero bits i byte found = absurd (cc only found)
 bytes_packed (suc n) bits zero byte found = subst (λ b. b < 256) (cc only found) (value_small 8 0 bits)
 bytes_packed (suc n) bits (suc i) byte found = bytes_packed n (drop 8 bits) i byte found
 
-length_encoded : (d : ℕ) (f : List ℕ) → length (ByteEncode d f) ≡ 32 * d
+pub length_encoded : (d : ℕ) (f : List ℕ) → length (ByteEncode d f) ≡ 32 * d
 unfolding ByteEncode BitsToBytes
 length_encoded d f =
     let bits = ByteEncode_i 256 d 0 f in
@@ -88,7 +88,7 @@ bytes_joined [] r _ right i byte found = right i byte found
 bytes_joined (x ∷ l) r left right zero byte found = left zero byte found
 bytes_joined (x ∷ l) r left right (suc i) byte found = bytes_joined l r (λ j. left (suc j)) right i byte found
 
-length_vector : (d : ℕ) (v : List (List ℕ)) → length (vec_ByteEncode d v) ≡ length v * (32 * d)
+pub length_vector : (d : ℕ) (v : List (List ℕ)) → length (vec_ByteEncode d v) ≡ length v * (32 * d)
 length_vector d [] = omega
 length_vector d (f ∷ v) =
     length-append (ByteEncode d f) (vec_ByteEncode d v) ∙ grind only (length_encoded d f, length_vector d v)
