@@ -1,0 +1,12 @@
+Refused: begin-requires
+--- a/src/sealing.rt
++++ b/src/sealing.rt
+@@ -58,7 +58,7 @@
+             Recipients::X25519(keys) => (keys.len(), keys.len()),
+             Recipients::Passphrase { .. } => (1, 1),
+         };
+-        if count > MOST_RECIPIENTS {
++        if count > 2 * MOST_RECIPIENTS {
+             return Err(CannotEncrypt::TooMany);
+         }
+         match draw(secrets + 1) {

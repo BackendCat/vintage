@@ -1,0 +1,11 @@
+//! Never asks for the end of the file that it writes, so it must not compile.
+
+use vintage::{Recipients, Sealer, Secret};
+
+fn main() {
+    let recipients = Recipients::X25519(vec![Secret::new([7; 32]).public()]);
+    if let Ok((sealer, start)) = Sealer::new(&recipients) {
+        let (sealer, sealed) = sealer.push(b"a content");
+        println!("{}", start.len() + sealed.len());
+    }
+}

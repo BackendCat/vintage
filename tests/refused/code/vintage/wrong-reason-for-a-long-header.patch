@@ -1,4 +1,4 @@
-Refused: subst (IsWhy recipients) {x = TooMany} (cc only is) (known.index.result.now, known.front.result, header, wraps.0, long)
+Refused: subst (IsWhy recipients) {x = TooMany} (cc only is) (inr (known.index.result.now, known.front.result, header, wraps.0, long))
 --- a/src/sealing.rt
 +++ b/src/sealing.rt
 @@ -126,7 +126,7 @@
