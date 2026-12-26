@@ -110,18 +110,21 @@ A program that uses the library can do the same. `push` and `finish` need none o
 
 ## Speed
 
-512 MiB from file to file in memory, in MiB/s, on a laptop (Intel Core Ultra 9 285H) that had other work to do. The best of six runs, or of three for text.
+512 MiB from file to file in memory, in MiB/s: the best of ten runs (six for reading text), and the median behind it. The laptop, with an Intel Core Ultra 9
+285H, had other work to do, so the numbers differ much from run to run.
 
 | | vintage | age 1.4.0 |
 |---|---|---|
-| Encrypt, one processor | 1090 | 1640 |
-| Encrypt, four processors | 2110 | 1640 |
-| Decrypt, one processor | 1090 | 1650 |
-| Decrypt, four processors | 2090 | 1670 |
-| Encrypt to text, all processors | 750 | 690 |
-| Decrypt from text, all processors | 69 | 460 |
+| Encrypt, one processor | 1042, 1013 | 1575, 1226 |
+| Encrypt, four processors | 2057, 1172 | 1618, 1513 |
+| Decrypt, one processor | 1049, 906 | 1559, 1472 |
+| Decrypt, four processors | 2212, 1796 | 1622, 1582 |
+| Encrypt to text, one processor | 560, 517 | 659, 600 |
+| Encrypt to text, four processors | 771, 715 | 673, 393 |
+| Decrypt from text, one processor | 82, 68 | 437, 392 |
+| Decrypt from text, four processors | 75, 68 | 456, 338 |
 
-On four processors, it takes about twice the processor time of age. A disk or a network that is slower than this hides the difference.
+On four processors, vintage takes about twice the processor time of age. A disk or a network that is slower than this hides the difference.
 
 ## The premises of a key
 

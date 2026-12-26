@@ -161,7 +161,7 @@ What the terminal program does with files, threads and the screen is tested, not
 - **At most 1024 recipients** for a file, since age reads no more.
 - **Stricter than age.** A few files that break the format open only there.
 - **Passphrases** by others can cost 1 GiB of memory (2^20 rounds), and more with `--max-work-factor N`.
-- **Speed:** with four processors, bytes go about as fast as with age, for twice its processor time. With one, age takes two thirds of the time. Reading text (`-a`) takes six times as long as with age. [Measured](docs/guarantees.md#speed) on one laptop.
+- **Speed:** with four processors, bytes go about as fast as with age, for twice its processor time. With one, age is about one and a half times as fast. It reads text (`-a`) about five times as fast. [Measured](docs/guarantees.md#speed) on one busy laptop.
 - **Up to four threads** work on a file. `taskset -c 0 vintage ...` keeps it to one.
 - **No** SSH keys, plugins, or files of keys that are encrypted.
 - `kill -9` or a power cut can leave a hidden file `.vintage-...` with decrypted content or a key beside the output.

@@ -4,7 +4,7 @@
 
 The program is faster. Files, keys, options and statuses are the same as in 0.2.0, and all of its promises stay.
 
-- With four processors, bytes take about a seventh of the time of 0.2.0, and with one a quarter. Writing text takes a quarter too. Reading text is hardly
+- With four processors, bytes take between a fifth and a tenth of the time of 0.2.0, and with one about a quarter. Writing text takes a quarter too. Reading text is hardly
   faster. [The page of promises](docs/guarantees.md#speed) has numbers against age.
 - The program works on a file with up to four threads. `taskset -c 0 vintage ...` keeps it to one, as before.
 - ChaCha20 runs on eight blocks at once, and Poly1305 on four. Both keep their contracts, so what was proved of them still is.
