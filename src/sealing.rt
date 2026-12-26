@@ -47,9 +47,12 @@ impl Sealer {
     #[unconfined]
     #[never_panics]
     pub fn new(recipients: &Recipients) -> Result<(Sealer, Vec<u8>), CannotEncrypt>
+        total_if { 1024 < specs.stanzas_for recipients.now }
+        ensures excess { 1024 < specs.stanzas_for recipients.now → result ≡ Err types.TooMany }
         ensures io {
-            (made : _) → result ≡ Ok made
-                → (drawn : List (List ℕ)) × specs.AreDrawn drawn io.old io.new × specs.IsBegun recipients.now drawn made.0.pieces made.1
+            (1024 < specs.stanzas_for recipients.now → io.new ≡ io.old) ×
+            ((made : _) → result ≡ Ok made
+                → (drawn : List (List ℕ)) × specs.AreDrawn drawn io.old io.new × specs.IsBegun recipients.now drawn made.0.pieces made.1)
         }
         ensures refused { (why : _) → result ≡ Err why → specs.IsWhy recipients.now why }
     {
@@ -106,9 +109,12 @@ impl Sealer {
 #[unconfined]
 #[never_panics]
 pub fn encrypt(content: &[u8], recipients: &Recipients) -> Result<Vec<u8>, CannotEncrypt>
+    total_if { 1024 < specs.stanzas_for recipients.now }
+    ensures excess { 1024 < specs.stanzas_for recipients.now → result ≡ Err types.TooMany }
     ensures io {
-        (file : _) → result ≡ Ok file
-            → (drawn : List (List ℕ)) × specs.AreDrawn drawn io.old io.new × specs.IsEncrypted recipients.now drawn content.now file
+        (1024 < specs.stanzas_for recipients.now → io.new ≡ io.old) ×
+        ((file : _) → result ≡ Ok file
+            → (drawn : List (List ℕ)) × specs.AreDrawn drawn io.old io.new × specs.IsEncrypted recipients.now drawn content.now file)
     }
     ensures refused { (why : _) → result ≡ Err why → specs.IsWhy recipients.now why }
 {

@@ -77,16 +77,16 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | The standard input is never read for two things. What would come second would be empty | tests | `program.py`, The call |
 | If the standard input, output or error is closed, nothing is done: status 2. Else a message could get into a file | tests | `outputs.py`, A closed descriptor |
 | A message shows a control character of a name or a file as `?`, so it can't change what the terminal shows | tests | `program.py`, The call |
-| No input makes the library or the program panic. The library doesn't run for ever | proof, except where there is too little memory | `#![total]` in `src/lib.rt`, `#![never_panics]` in `main.rt` |
+| No input makes the library or the program panic. Library calls terminate, except that `Sealer::new` and `encrypt` may wait for randomness | proof, except where there is too little memory | `#![total]` in `src/lib.rt`, exceptions in `src/sealing.rt` including the private `draw`, `#![never_panics]` in `main.rt` |
 | The size of a content doesn't matter for the memory: 1 GiB for one recipient takes less than 8 MiB. Recipients, files of keys (up to 16 MiB each), the header and a passphrase take more: less than 16 MiB for 1024 recipients in a file without comments, 256 MiB for a passphrase | tests, but for the files of keys and the passphrase | `large.py` |
-| A file by others costs at most what was allowed: 2 MiB for the header, 2^20 rounds of scrypt (1 GiB of memory) or what `--max-work-factor` says | proof for both limits | `Opener::new`, `push` (`IsCheap`) |
+| An accepted file has at most 2 MiB of header and a scrypt work factor at most the supplied limit, capped at 24 | proof for acceptance. The program defaults to 20. The proof does not count work or memory used | `Opener::new`, `push` (`IsCheap`) |
 
 ## Together
 
 | Promise | Held by | Where |
 |---|---|---|
 | A file for several people opens for each of them | tests with two; proof for each one under the premises above | `compare.py` |
-| A file is for 1024 recipients at most, since age reads no more. More are refused before anything is written | proof; tests at 1024 and 1025 | `encrypt` (`IsEncrypted`, `IsWhy`); `program.py`, Many recipients |
+| A file is for 1024 recipients at most, since age reads no more. More are refused before anything is written | proof that both library calls terminate with `TooMany` and no system calls above 1024, tests of the program's output at 1024 and 1025 | `Sealer::new`, `encrypt` (`total_if`, `excess`, `io`); `program.py`, Many recipients |
 | `-e -i FILE` encrypts to every key in FILE of secret keys. No date in it counts | tests with two | `program.py`, Keys |
 | A file of keys with both kinds opens files of both | tests | `program.py`, Keys |
 | A file is never encrypted to both kinds at once, since the old one would undo what the new one is for | the type `Recipients`; tests | `src/sealing.rt`; `program.py`, The call |

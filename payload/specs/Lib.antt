@@ -1,3 +1,4 @@
+from std.Bool use true
 -- The payload behind a file's header, as C2SP `age.md` states it. A reader has to trust this file.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
@@ -10,7 +11,7 @@ from native.List use drop, length, take
 from std.Bool use Bool, cond
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- What each function may do besides computing: also to be read and trusted.
 pub mod Allows
@@ -117,3 +118,7 @@ Prepared it part (Ok (after, some check)) =
     (check.key ≡ it.key) × (check.number ≡ it.number) × (length check.sealed ≡ 65552)
     × (it.held ++ part ≡ check.sealed ++ after.held) × (0 < length after.held)
     × (after.key ≡ it.key) × (after.number ≡ suc it.number)
+
+-- age v1. Eleven counter bytes and a separate last-chunk flag.
+final-chunk : nonce_of 256 (mark true) ≡ [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1 ]
+final-chunk = refl
