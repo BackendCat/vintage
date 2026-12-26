@@ -1,16 +1,17 @@
 """Plant a fault in a disposable checkout. Its build must fail tests/locked.py.
 
-    python3 tests/refused/locked.py NUMBER FOLDER    # NUMBER from 0 to 4
+    python3 tests/refused/locked.py NUMBER FOLDER    # NUMBER from 0 to 5
 """
 from pathlib import Path
 import sys
 
 FAULTS = [
     ('src/key_files.rs', '-----BEGIN AGE ENCRYPTED FILE-----', '-----BEGIN AGE TEXT-----'),
-    ('src/main.rt', 'named(path), from.most_work', 'named(path), arguments::USUAL_WORK'),
-    ('src/main.rt', 'identities(call.input.as_deref(), arguments::USUAL_WORK)', 'identities(call.input.as_deref(), 1)'),
-    ('src/main.rt', 'named(path), arguments::USUAL_WORK)?.iter', 'named(path), 1)?.iter'),
+    ('src/main.rt', 'named(path), Some(from.most_work)', 'named(path), None'),
+    ('src/main.rt', 'identities(call.input.as_deref(), None)', 'identities(call.input.as_deref(), Some(1))'),
+    ('src/main.rt', 'named(path), None)?.iter', 'named(path), Some(1))?.iter'),
     ('src/key_files.rs', 'lines(&opened, path, identity)', 'lines(&bytes, path, identity)'),
+    ('src/key_files.rs', 'else if text.starts_with(b"age-encryption.org/")', 'else if path.is_some() && text.starts_with(b"age-encryption.org/")'),
 ]
 
 if __name__ == "__main__":

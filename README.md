@@ -93,6 +93,8 @@ Keep it a script: behind `if`, `set -e` does nothing. `make-backup` has to fail 
 If your key file has a passphrase, run `vintage.sh -d -i key.age backup.age`.
 The terminal asks for the passphrase. The program checks the whole key file in memory
 before it uses any key. The same works for `vintage.sh -e -i key.age` and `vintage.sh keygen -y key.age`.
+A pipe may supply the encrypted key file with `-i -`. Name the input file in that case.
+Type the passphrase at the terminal. Only decryption accepts `--max-work-factor`.
 Use a separate public key file with `-R` for unattended backups.
 
 `-a` writes text for mail. `--help` has the rest. Options are those of age and age-keygen 1.4.0, without `-j` for plugins.

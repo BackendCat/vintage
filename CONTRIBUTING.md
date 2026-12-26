@@ -41,10 +41,9 @@ tests/run.sh
 - `tests/workers.py` looks at what threads could spoil: order, errors in the middle, signals, and too few threads or too little memory.
 - `tests/program.py` runs the terminal program: calls, messages and keys.
 - `tests/passphrases.py` types passphrases at a terminal.
-- `tests/locked.py` opens binary and armored identity lists and checks failure before output.
 - `tests/outputs.py` looks at files: what is written and what stays, also after a signal or with a closed descriptor.
 - `tests/steps.py` stops the program, or lets the system fail, at each single step of writing a file.
-- `tests/locked.py` reads passphrase-protected lists. `tests/refused/locked.py` plants five faults in copies of the CLI.
+- `tests/locked.py` reads binary and armored passphrase-protected lists and checks failure before output. `tests/refused/locked.py` plants six faults in copies of the CLI.
 - `tests/lives.py [SEED [LIVES [OLDER]]]` plays the life of a folder by chance: calls side by side, killed, interrupted or out of room, with an older release now
   and then. `tests/refused/lives.py` plants bugs that it has to find. The last one shows only where the file system has no files without a name.
 - `tests/backup.py` runs the script for backups that the README shows, and cuts it behind each of its steps.

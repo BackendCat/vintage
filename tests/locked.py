@@ -1,4 +1,6 @@
 """An age identity file can itself have a passphrase. Only use a complete list."""
+import re
+
 from kit import AGE, PROGRAM, SCRIPT, WORK, at_terminal, check, new_key, report, vintage, written
 
 key, public = new_key("mine")
@@ -20,6 +22,7 @@ for opts, name in [([], "pair.age"), (["-a"], "pair.asc")]:
 out = written("old", b"keep")
 for opts, word, hint in [([], b"incorrect", "wrong"), (["--max-work-factor", "1"], line, "work-factor")]:
     result = at_terminal(PROGRAM, "-d", *opts, "-i", "pair.age", "-o", out, cipher, typed=[word])
+    check(hint + " stays private", word not in result[3] + result[2].encode() + result[1])
     check(hint, (result[0], result[1], hint in result[2], out.read_bytes()), (1, b"", True, b"keep"))
 check("no terminal", vintage("-d", "-i", "pair.age", cipher)[:2], (1, b""))
 check("no recursion", vintage("-d", "-i", cipher, cipher)[:2], (1, b""))
@@ -29,4 +32,26 @@ out.write_bytes(b"keep")
 cut = written("cut", (WORK/"long.age").read_bytes()[:-1])
 result = at_terminal(PROGRAM, "-e", "-i", cut, "-o", out, cipher, typed=[line])
 check("no partial list", (result[0], result[1], out.read_bytes()), (1, b"", b"keep"))
+locked = (WORK / "pair.age").read_bytes()
+check("pipe without terminal", vintage("-d", "-i", "-", cipher, given=locked)[:2], (1, b""))
+result = at_terminal(PROGRAM, "-d", "-i", "-", cipher, typed=[line], early_input=locked)
+check("pipe before prompt", (result[0], result[1], line in result[3]), (0, data, False))
+result = at_terminal(PROGRAM, "keygen", "-y", "long.age", typed=[line])
+check("whole list", (result[0], result[1].decode().splitlines()), (0, [public, other]))
+
+# A declared cost above the default must stop before expensive work.
+costly, edits = re.subn(rb"(-> scrypt [^ ]+ )\d+\n", rb"\g<1>21\n", locked, count=1)
+assert edits == 1
+written("costly", costly)
+for args in [["keygen", "-y", "costly"], ["-e", "-i", "costly", cipher], ["-d", "-i", "costly", cipher]]:
+    result = at_terminal(PROGRAM, *args, typed=[line])
+    check("cost " + args[0], (result[0], result[1], "21" in result[2], "add " in result[2]), (1, b"", True, args[0] == "-d"))
+
+# A late syntax error gives a line number, never the contents of the line.
+bad = written("bad", key.read_bytes() + b"private marker\n")
+assert at_terminal(PROGRAM, "-p", "-o", "bad.age", bad, typed=[line, line])[0] == 0
+answer = at_terminal(PROGRAM, "keygen", "-y", "bad.age", typed=[line])
+visible = answer[1] + answer[2].encode() + answer[3]
+check("no partial key output", (answer[0], answer[1]), (1, b""))
+check("no private text", not any(word in visible for word in (line, b"private marker", b"AGE-SECRET-KEY")))
 report("locked identities")

@@ -68,7 +68,7 @@ def set_echo(terminal, shows):
     termios.tcsetattr(terminal, termios.TCSANOW, settings)
 
 
-def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambda terminal: None):
+def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambda terminal: None, early_input=None):
     """The same at a terminal, where each line is typed once it is asked for. The last value is what the terminal showed."""
     ours, theirs = pty.openpty()
     if hides:
@@ -81,6 +81,12 @@ def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambd
 
     process = subprocess.Popen([str(argument) for argument in arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, env=ENVIRONMENT, cwd=WORK, preexec_fn=take_terminal)
+    # A small encrypted identity may be needed before the first prompt.
+    if early_input is not None:
+        assert not given and len(early_input) <= 4096
+        process.stdin.write(early_input)
+        process.stdin.close()
+        process.stdin = None
     shown = b""
     for line in typed:
         while not shown.endswith(b": "):
@@ -93,7 +99,7 @@ def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambd
         before_typing(theirs)
         os.write(ours, line + b"\n")
         shown += b"|"
-    output, error = process.communicate(given, timeout=60)
+    output, error = process.communicate(None if early_input is not None else given, timeout=60)
     # While it is open, the terminal has no end. So it stays open until nobody else writes to it.
     os.close(theirs)
     try:
