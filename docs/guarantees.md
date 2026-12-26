@@ -197,3 +197,7 @@ About the program:
   has `ps` and `flock`. A `kill` for the script alone counts only once the line is typed.
 - **SSH keys, plugins, and files of keys that are encrypted.** Use age. Or `vintage.sh -d keys.age | vintage -d -i - FILE`.
 - **Any other system than Linux on x86-64.**
+
+## Rebuilding a release
+
+In a source checkout on Linux x86-64 with Bazelisk as bazel, Git, curl, zstd, GNU tar, gzip and a C toolchain, `tools/rebuild.sh vX.Y.Z` fetches the tag, checks the pinned Rattle compiler package, builds the program and compares the whole archive byte for byte with the download.
