@@ -75,7 +75,12 @@ fn symbol(five: u8) -> u8
     requires { five < 32 }
     ensures { result ≡ specs.symbol five }
 {
-    SYMBOLS[five as usize]
+    // Every symbol is read, so that the memory says nothing about the key.
+    let mut found = 0;
+    for i in 0..32 {
+        found += SYMBOLS[i] * (i == five as usize) as u8;
+    }
+    found
 }
 
 /// What a letter stands for, small or capital, and 0 for what is none.
@@ -83,41 +88,13 @@ fn five_of(letter: u8) -> u8
     ensures small { result < 32 }
     ensures value { (five : ℕ) → five < 32 → (letter ≡ specs.symbol five) ⊎ (letter ≡ specs.capital (specs.symbol five)) → result ≡ five }
 {
-    match letter.to_ascii_lowercase() {
-        b'q' => 0,
-        b'p' => 1,
-        b'z' => 2,
-        b'r' => 3,
-        b'y' => 4,
-        b'9' => 5,
-        b'x' => 6,
-        b'8' => 7,
-        b'g' => 8,
-        b'f' => 9,
-        b'2' => 10,
-        b't' => 11,
-        b'v' => 12,
-        b'd' => 13,
-        b'w' => 14,
-        b'0' => 15,
-        b's' => 16,
-        b'3' => 17,
-        b'j' => 18,
-        b'n' => 19,
-        b'5' => 20,
-        b'4' => 21,
-        b'k' => 22,
-        b'h' => 23,
-        b'c' => 24,
-        b'e' => 25,
-        b'6' => 26,
-        b'm' => 27,
-        b'u' => 28,
-        b'a' => 29,
-        b'7' => 30,
-        b'l' => 31,
-        _ => 0,
+    let small = letter.to_ascii_lowercase();
+    // Compared with every symbol, so that neither the time nor the memory says which one it is.
+    let mut found = 0_u8;
+    for i in 0..32 {
+        found = found.wrapping_add(i as u8 * (SYMBOLS[i] == small) as u8);
     }
+    found % 32
 }
 
 /// The bits in groups of five, filled up with zeros at the end.
@@ -220,21 +197,7 @@ fn mixed(state: u32, five: u8) -> u32
     ensures { result ≡ specs.mixed state five }
 {
     let top = state / (1 << 25);
-    let mut next = state % (1 << 25) * 32 ^ five as u32;
-    if top % 2 == 1 {
-        next ^= 0x3b6a_57b2;
-    }
-    if top / 2 % 2 == 1 {
-        next ^= 0x2650_8e6d;
-    }
-    if top / 4 % 2 == 1 {
-        next ^= 0x1ea1_19fa;
-    }
-    if top / 8 % 2 == 1 {
-        next ^= 0x3d42_33dd;
-    }
-    if top / 16 % 2 == 1 {
-        next ^= 0x2a14_62b3;
-    }
-    next
+    let next = state % (1 << 25) * 32 ^ five as u32;
+    next ^ top % 2 * 0x3b6a_57b2 ^ top / 2 % 2 * 0x2650_8e6d ^ top / 4 % 2 * 0x1ea1_19fa ^ top / 8 % 2 * 0x3d42_33dd
+        ^ top / 16 % 2 * 0x2a14_62b3
 }

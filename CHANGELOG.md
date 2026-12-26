@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2 - 2026-12-26
+
+Update vintage to reduce exposure of secret keys on shared computers. It avoids indexing a table with secret key letters and takes extra care to clear temporary buffers during hybrid decryption. Other copies can remain in memory. Your existing keys and encrypted files still work. You do not need to encrypt them again.
+
 ## 0.4.1 - 2026-12-26
 
 - Refuse new terminal passphrases of 4095 bytes or more. Linux may have dropped the ending. Opening existing files is unchanged.

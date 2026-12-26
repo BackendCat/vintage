@@ -2,20 +2,23 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
 from Rattle.keys.crate.given use
-    checksum-given, from_fives-given, parsed-given, secret_text-given, text-given, to_fives-given
-from Rattle.keys.specs use AreFives, capitals, mixed_all, symbol, to_fives as fives_of
+    checksum-given, from_fives-given, parsed-given, five_of-given, secret_text-given, symbol-given, text-given, to_fives-given
+from Rattle.keys.specs use AreFives, capitals, mixed_all, symbol as symbol_of, to_fives as fives_of
 from Rattle.keys.specs.Lemmas.Fives use to_bytes
+from Rattle.keys.specs.Lemmas.Letters use found_before
 from Rattle.keys.specs.Lemmas.Spelling use IsReadSoFar
+from native.Bool use ltb
 from native.List use length
+from std.Bool use cond
 from std.List use map, ◌++◌, ◌∷◌, []
 from std.Path use ◌≡◌
 
 abbrev pub text {𝓁} : text-given {𝓁, _}
 text = record {
   loop-five = λ now.
-      AreFives now.five-iterator × (now.text ++ map symbol now.five-iterator ≡ now.text-initial ++ map symbol now.fives);
+      AreFives now.five-iterator × (now.text ++ map symbol_of now.five-iterator ≡ now.text-initial ++ map symbol_of now.fives);
   loop-five-2 = λ now.
-      AreFives now.five-iterator × (now.text ++ map symbol now.five-iterator ≡ now.text-initial ++ map symbol now.check);
+      AreFives now.five-iterator × (now.text ++ map symbol_of now.five-iterator ≡ now.text-initial ++ map symbol_of now.check);
 }
 
 abbrev pub secret_text {𝓁} : secret_text-given {𝓁, _}
@@ -50,4 +53,15 @@ checksum = record {
       ≡ mixed_all now.state-initial (map (λ letter. letter % 32) now.prefix.now);
   loop-five = λ now. mixed_all now.state now.five-iterator ≡ mixed_all now.state-initial now.fives.now;
   loop-zero = λ now. mixed_all now.state now.zero-iterator ≡ mixed_all now.state-initial [ 0, 0, 0, 0, 0, 0 ];
+}
+
+-- The symbol is there as soon as its place was passed.
+abbrev pub symbol {𝓁} : symbol-given {𝓁, _}
+symbol = record {
+  loop-i = λ now. now.found ≡ cond (ltb now.args.five now.i) (symbol_of now.args.five) 0;
+}
+
+abbrev pub five_of {𝓁} : five_of-given {𝓁, _}
+five_of = record {
+  loop-i = λ now. now.found ≡ found_before now.i now.small;
 }

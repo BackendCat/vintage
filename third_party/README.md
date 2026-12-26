@@ -11,6 +11,8 @@
 - Read whole before they were copied: no axiom, no hole, no unsafe code and no unproved target.
 - Changed: the paths in the `BUILD.bazel` files, and `specs/Allows.antt` in `keccak`, `sha3` and `mlkem`, which is ours, with its line in
   `specs/Lib.antt`. It promises that the calls have no effects, which total callers need.
+- Also changed: `wipe_slice` and its two siblings in `mlkem/src/common.rt`, and `wipe` in `sha3/src/sponge.rt`, end with a `black_box`. Without
+  it the compiler left out what is never read again: the message and the shared secret of a decapsulation stayed on the stack.
 - Left out: tests, test vectors and known answers. `tests/blocks.py` runs NIST's vectors and those of Wycheproof against the copy.
 - What their contracts leave open: that a decapsulated secret is the encapsulated one. FIPS 203 itself has a chance of failure, 2^-164.8 for
   ML-KEM-768. `hybrid/specs/Lib.antt` names it as a premise, `LatticeAgrees`.

@@ -1,0 +1,36 @@
+-- What a letter stands for, looked for among all symbols.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌
+from Rattle.keys.specs use capital, symbol
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use get_elem?, get_or
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The places of the letter among the first `count` symbols, added up. There is one place at most.
+unfoldable pub found_before : (count letter : ℕ) → ℕ
+found_before zero letter = 0
+found_before (suc n) letter = (found_before n letter + n * cond (eqb (symbol n) letter) 1 0) % 256
+
+all_below : (test : ℕ → Bool) → ℕ → Bool
+all_below test zero = true
+all_below test (suc n) = test n && all_below test n
+
+holds_below : (test : ℕ → Bool) (count n : ℕ) → all_below test count ≡ true → n < count → test n ≡ true
+unfolding all_below
+holds_below test zero n all below = absurd omega
+holds_below test (suc count) n all below = grind (holds_below test count n)
+
+is_found : ℕ → Bool
+is_found five = eqb (found_before 32 (symbol five) % 32) five
+
+pub found_there : (five : ℕ) → five < 32 → found_before 32 (symbol five) % 32 ≡ five
+unfolding all_below is_found found_before
+found_there five small = (eqb-eq-true_iff _ _).0 (holds_below is_found 32 five refl small)
+
+pub is_there : (list : List ℕ) (i value : ℕ) → get_elem? list i ≡ some value → value ≡ get_or list i 0
+is_there [] i value is = absurd (cc only (is))
+is_there (x ∷ rest) zero value is = grind only (is)
+is_there (x ∷ rest) (suc i) value is = is_there rest i value is

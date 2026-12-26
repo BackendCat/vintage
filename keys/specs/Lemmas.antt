@@ -1,4 +1,5 @@
 pub mod Checksum
 pub mod Fives
+pub mod Letters
 pub mod Small
 pub mod Spelling

@@ -59,6 +59,7 @@ fn wipe(state: &mut Keccak1600)
         state[i] = 0;
         i += 1;
     }
+    let _ = core::hint::black_box(&*state);
 }
 
 /// The lane of 8 bytes at `offset`, little-endian, as `u64::from_le_bytes`.
