@@ -8,7 +8,7 @@ module(
 bazel_dep(name = "rattle")
 local_path_override(
     module_name = "rattle",
-    path = ".cache/rattle",
+    path = ".cache/upstream/rattle",  # .bazelrc has this path too.
 )
 
 # SHA-256, HMAC and scrypt.
