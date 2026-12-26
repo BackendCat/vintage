@@ -96,6 +96,13 @@ impl Input {
         Status::of_open(self.descriptor())
     }
 
+    /// A producer on a pipe may wait for our output before sending another byte.
+    pub fn readable(&self) -> bool {
+        let [a, b, c, d] = self.descriptor().to_le_bytes();
+        let mut entry = [a, b, c, d, READABLE, 0, 0, 0];
+        linux::poll(&mut entry, 1, 0) > 0
+    }
+
     /// Nothing at the end.
     pub fn read(&mut self, stop: &Stop) -> Result<Vec<u8>, Failure> {
         let file = self.descriptor();

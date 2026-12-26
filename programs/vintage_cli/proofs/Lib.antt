@@ -3,7 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.std.specs.System.Linux use ends_at_first_zero, is_string
-from Rattle.vintage_cli.crate.needs use input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form-goal,
+from Rattle.vintage_cli.crate.needs use input-impl-Input-readable-poll-requires-clause-buffer_1_form-goal, input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form-goal,
     renaming-terminated-loop-byte-preserved-goal, renaming-terminated-returns-goal
 from RattleGenerated.Prelude use Some
 from RattleSpecs.SystemCalls use no_entries, next_entry
@@ -44,3 +44,7 @@ renaming-terminated-returns known text found =
     let all : is_string known.borrow-push-2.new ≡ true = grind (ends, short) in
     let same : known.borrow-push-2.new ≡ text = grind only found in
     subst (λ it. is_string it ≡ true) same all
+
+pub input-impl-Input-readable-poll-requires-clause-buffer_1_form {𝓁} :
+    input-impl-Input-readable-poll-requires-clause-buffer_1_form-goal {𝓁}
+input-impl-Input-readable-poll-requires-clause-buffer_1_form known before = next_entry no_entries

@@ -12,6 +12,7 @@ mod output;
 mod renaming;
 mod rights;
 mod words;
+mod workers;
 
 use arguments::{Call, From, Request, To, USAGE, request};
 use asking::{new_passphrase, passphrase};
@@ -105,41 +106,73 @@ fn encrypt(call: &Call, to: &To) -> Result<(), Failure> {
 
 fn seal(mut sealer: Sealer, start: Vec<u8>, is_text: bool, input: &mut Input, output: &mut Output, stop: &Stop) -> Result<(), Failure> {
     let mut armor = None;
-    let mut out = start;
+    let mut queue: Option<workers::Queue> = None;
+    let mut initial = start;
     if is_text {
         let (writer, mut text) = armor::Writer::new();
-        let (writer, more) = writer.push(&out);
+        let (writer, more) = writer.push(&initial);
         text.extend_from_slice(&more);
         armor = Some(writer);
-        out = text;
+        initial = text;
     }
-    loop {
-        let part = match output.write(&out).and_then(|()| input.read(stop)) {
+    let mut done = output.write(&initial);
+    let mut read_error = None;
+    let mut write = |bytes: &[u8], armor: &mut Option<armor::Writer>| {
+        if let Some(writer) = armor.take() {
+            let (writer, text) = writer.push(bytes);
+            *armor = Some(writer);
+            output.write(&text)
+        } else {
+            output.write(bytes)
+        }
+    };
+    while done.is_ok() {
+        if let Some(work) = &mut queue {
+            if work.pending() && !input.readable() {
+                if let Some(bytes) = work.receive() {
+                    done = write(&bytes, &mut armor);
+                    continue;
+                }
+            }
+        }
+        let part = match input.read(stop) {
+            Ok(part) if part.is_empty() => break,
             Ok(part) => part,
             Err(failure) => {
-                sealer.abandon();
-                return Err(failure);
+                read_error = Some(failure);
+                break;
             }
         };
-        if part.is_empty() {
+        if part.len() > 65536 {
+            read_error = Some(refused("the input returned too many bytes"));
             break;
         }
-        (sealer, out) = sealer.push(&part);
-        if let Some(writer) = armor.take() {
-            let (writer, text) = writer.push(&out);
-            armor = Some(writer);
-            out = text;
+        let (next, piece) = sealer.prepare(&part);
+        sealer = next;
+        if let Some(piece) = piece {
+            if let Some(bytes) = queue.get_or_insert_with(workers::Queue::new).send(piece) {
+                done = write(&bytes, &mut armor);
+            }
         }
     }
-    let last = sealer.finish();
-    match armor {
-        Some(writer) => {
-            let (writer, text) = writer.push(&last);
-            output.write(&text)?;
-            output.write(&writer.finish())
+    if let Some(mut work) = queue {
+        while done.is_ok() && let Some(bytes) = work.receive() {
+            if let Err(error) = write(&bytes, &mut armor) {
+                done = Err(error);
+                break;
+            }
         }
-        None => output.write(&last),
+        work.stop();
     }
+    if let Err(error) = done.and_then(|()| read_error.map_or(Ok(()), Err)) {
+        sealer.abandon();
+        return Err(error);
+    }
+    write(&sealer.finish(), &mut armor)?;
+    if let Some(writer) = armor {
+        output.write(&writer.finish())?;
+    }
+    Ok(())
 }
 
 /// The public keys that a file is encrypted to.
