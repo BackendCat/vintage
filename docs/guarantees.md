@@ -50,7 +50,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | `keygen -o` and `keygen -y -o` give a file its name only when it is whole and on the disk, for its owner alone from the first step on. It replaces nothing, and where the file system can't make sure of that, no file gets the name | tests that stop the program, or let the system fail, at each step | `steps.py` |
 | A passphrase that the terminal showed is refused: the program looks before it asks and behind each line. For a new file it is asked for twice and is not empty | tests | `passphrases.py` |
 | A message never repeats what stands behind `AGE-SECRET-KEY-` or `AGE-PLUGIN-`, wherever that was given | tests | `program.py`, A secret key where it doesn't belong |
-| A warning comes for a file of keys that others can read, also if `keygen > FILE` writes it | tests | `program.py`, Keys; `outputs.py`, Others may read a new key |
+| Vintage warns if others can read named identities or regular `keygen` output. Check stdin permissions yourself | tests | `program.py`, Keys; `outputs.py`, Others may read a new key |
 | `keygen` makes keys for MLKEM768-X25519, which is [meant to](#what-we-rely-on) hold against a quantum computer too. Encrypting or decrypting with one of the old kind brings a warning | tests | `program.py`, Keys |
 | The CLI requests that Linux disable core dumps and refuses to continue if the request fails | source inspection for refusal and tests of process memory permissions | `outputs.py`, Interrupted |
 
