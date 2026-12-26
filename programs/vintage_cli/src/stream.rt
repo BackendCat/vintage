@@ -1,0 +1,42 @@
+//! Submit whole pieces. The tail has to be finished or abandoned.
+
+#![dialect(Rattle)]
+
+use crate::workers;
+use vintage::{Refused, Sealer};
+
+pub enum Stream {
+    Seal(Sealer),
+    Open(vintage::PieceReader),
+}
+
+impl Stream {
+    pub fn prepare(self, part: &[u8]) -> Result<(Stream, Option<workers::Task>), Refused>
+        requires { length part.now ≤ 65536 }
+    {
+        match self {
+            Stream::Seal(writer) => {
+                let (next, piece) = writer.prepare(part);
+                Ok((Stream::Seal(next), piece.map(workers::Task::Seal)))
+            }
+            Stream::Open(reader) => {
+                let (next, check) = reader.prepare(part)?;
+                Ok((Stream::Open(next), check.map(workers::Task::Open)))
+            }
+        }
+    }
+
+    pub fn finish(self) -> Result<Vec<u8>, Refused> {
+        match self {
+            Stream::Seal(writer) => Ok(writer.finish()),
+            Stream::Open(reader) => reader.last_piece(),
+        }
+    }
+
+    pub fn abandon(self) {
+        match self {
+            Stream::Seal(writer) => writer.abandon(),
+            Stream::Open(reader) => reader.abandon(),
+        }
+    }
+}

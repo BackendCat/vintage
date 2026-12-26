@@ -4,7 +4,23 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::lang::rust::native::sync::{Condvar, Mutex};
 use std::lang::rust::native::thread::{self, JoinHandle};
-use vintage::Piece;
+use vintage::{Check, Piece, Refused};
+
+pub enum Task {
+    Seal(Piece),
+    Open(Check),
+}
+
+type Answer = Result<Vec<u8>, Refused>;
+
+impl Task {
+    fn run(self) -> Answer {
+        match self {
+            Task::Seal(piece) => Ok(piece.seal()),
+            Task::Open(check) => vintage::checked(check),
+        }
+    }
+}
 
 struct Slot {
     state: Mutex<State>,
@@ -13,8 +29,8 @@ struct Slot {
 
 #[derive(Default)]
 struct State {
-    pending: Option<Piece>,
-    answer: Option<Vec<u8>>,
+    pending: Option<Task>,
+    answer: Option<Answer>,
     stop: bool,
 }
 
@@ -27,7 +43,7 @@ impl Slot {
             }
             if let Some(piece) = state.pending.take() {
                 drop(state);
-                let bytes = piece.seal();
+                let bytes = piece.run();
                 self.state.lock().answer = Some(bytes);
                 self.changed.notify_one();
             }
@@ -48,12 +64,12 @@ impl Worker {
         Some(Worker { slot, thread })
     }
 
-    fn send(&self, piece: Piece) {
+    fn send(&self, piece: Task) {
         self.slot.state.lock().pending = Some(piece);
         self.slot.changed.notify_one();
     }
 
-    fn receive(&self) -> Vec<u8> {
+    fn receive(&self) -> Answer {
         loop {
             let mut state = self.slot.changed.wait_while(self.slot.state.lock(), |s| s.answer.is_none());
             if let Some(bytes) = state.answer.take() {
@@ -91,15 +107,15 @@ impl Queue {
         !self.busy.is_empty()
     }
 
-    pub fn send(&mut self, piece: Piece) -> Option<Vec<u8>> {
+    pub fn send(&mut self, piece: Task) -> Option<Answer> {
         let ready = if self.idle.is_empty() { self.receive() } else { None };
-        let Some(worker) = self.idle.pop() else { return Some(piece.seal()) };
+        let Some(worker) = self.idle.pop() else { return Some(piece.run()) };
         worker.send(piece);
         self.busy.push_back(worker);
         ready
     }
 
-    pub fn receive(&mut self) -> Option<Vec<u8>> {
+    pub fn receive(&mut self) -> Option<Answer> {
         let worker = self.busy.pop_front()?;
         let bytes = worker.receive();
         self.idle.push(worker);
