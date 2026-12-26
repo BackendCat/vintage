@@ -188,7 +188,7 @@ Then put `"@vintage//:vintage"` in your `deps`.
 
 Not made or endorsed by the authors of age. Tests exchange files between vintage, age 1.4.0 and [rage](https://github.com/str4d/rage) 0.13.0.
 
-For daily work take age: far more people use it, and it has more systems, plugins and SSH keys. Take this as a second program whose handling of the format is proved, or for a library in Rattle.
+For daily work take age: far more people use it, and it has more systems, plugins and SSH keys. Take this as a second program whose handling of the format is proved, or for a library in Rattle. Before replacing a backup, check that the backup command succeeded and [compare the decrypted bytes with the input](#backups-and-other-calls).
 
 ## Guarantees
 
