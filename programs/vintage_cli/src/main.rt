@@ -17,9 +17,9 @@ use arguments::{Call, From, Request, To, USAGE, request};
 use asking::{new_passphrase, passphrase};
 use failure::{Failure, note, refused, wrong_call};
 use header::Stanza;
-use input::{Input, STANDARD_INPUT, STANDARD_OUTPUT, Status, Stop};
+use input::{Input, STANDARD_INPUT, STANDARD_OUTPUT, Status, Stop, is_same};
 use key_files::{PublicKey, identities, new_pair, public_of, recipient, recipients};
-use output::{FOR_ALL, FOR_OWNER, Output, write_new};
+use output::{FOR_ALL, FOR_OWNER, Output};
 use randomness::random_key;
 use std::env;
 use std::io::{self, IsTerminal, Write};
@@ -51,8 +51,8 @@ fn main() -> ExitCode {
         return ExitCode::from(failure::REFUSED);
     }
     let done = match request(env::args_os().skip(1)) {
-        Ok(Request::Help) => print(&format!("{USAGE}\n")),
-        Ok(Request::Version) => print(&format!("v{}\n", VERSION)),
+        Ok(Request::Help) => write_text(None, &format!("{USAGE}\n")),
+        Ok(Request::Version) => write_text(None, &format!("v{}\n", VERSION)),
         Ok(Request::Encrypt(call, to)) => encrypt(&call, &to),
         Ok(Request::Decrypt(call, from)) => decrypt(&call, &from),
         Ok(Request::NewKey { output, is_hybrid }) => new_key(output, is_hybrid),
@@ -350,12 +350,12 @@ fn new_key(output: Option<PathBuf>, is_hybrid: bool) -> Result<(), Failure> {
     let text = format!("# created: {}\n# public key: {public}\n{secret}\n", date(now.as_secs()));
     let shows_all = output.is_none() && io::stdout().is_terminal();
     match output {
-        Some(path) => write_new(&path, FOR_OWNER, text.as_bytes())?,
+        Some(path) => write_text(Some(&path), &text)?,
         None => {
             if Status::of_open(STANDARD_OUTPUT).is_some_and(Status::others_read) {
                 note("warning: others on this computer may read the file that the key goes to. `keygen -o` makes one that they can't");
             }
-            print(&text)?;
+            write_text(None, &text)?;
         }
     }
     if !shows_all {
@@ -368,10 +368,18 @@ fn public_keys(call: &Call) -> Result<(), Failure> {
     check_files(call, &[])?;
     let identities = identities(call.input.as_deref())?;
     let text: String = identities.iter().filter_map(public_of).map(|key| format!("{}\n", key.text())).collect();
-    match &call.output {
-        Some(path) => write_new(path, FOR_ALL, text.as_bytes()),
-        None => print(&text),
-    }
+    write_text(call.output.as_deref(), &text)
+}
+
+/// Keys to a new file, or any text to the standard output.
+fn write_text(path: Option<&Path>, text: &str) -> Result<(), Failure> {
+    let mut stop = Stop::new();
+    let mut output = match path {
+        Some(path) => Output::create(path, &mut stop)?,
+        None => Output::open(None, FOR_ALL, &mut stop)?,
+    };
+    let done = output.write(text.as_bytes());
+    output.close(done)
 }
 
 /// No file is written that is also read. A file of keys would be lost, with all that it opens.
@@ -382,7 +390,7 @@ fn check_files(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
         Some(path) => Status::of(path),
         None => Status::of_open(STANDARD_OUTPUT),
     };
-    let is_written = |file: Option<Status>| file == output && file.is_some_and(Status::is_file);
+    let is_written = |file: Option<Status>| is_same(file, output) && file.is_some_and(Status::is_file);
     if is_written(input) {
         return Err(wrong_call("the input and the output are the same file"));
     }
@@ -391,16 +399,11 @@ fn check_files(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
         if is_written(keys) {
             return Err(wrong_call("the output is one of the files with the keys, which would be lost"));
         }
-        if keys == input && keys.is_some_and(Status::is_pipe) {
+        if is_same(keys, input) && keys.is_some_and(Status::is_pipe) {
             return Err(wrong_call("the keys and the input would be read from the same pipe"));
         }
     }
     Ok(())
-}
-
-fn print(text: &str) -> Result<(), Failure> {
-    let mut stop = Stop::new();
-    Output::open(None, FOR_ALL, &mut stop)?.write(text.as_bytes())
 }
 
 /// Seconds since 1970 as RFC 3339 writes them, in UTC.

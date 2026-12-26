@@ -114,7 +114,7 @@ impl Input {
 }
 
 /// Which file it is, whatever its names are, and of what kind.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub struct Status {
     device: u64,
     inode: u64,
@@ -149,6 +149,11 @@ impl Status {
     pub fn others_read(self) -> bool {
         self.is_file() && self.mode & 0o044 != 0
     }
+}
+
+/// Whether both are there, and are one file. Its mode can change between two looks.
+pub fn is_same(one: Option<Status>, other: Option<Status>) -> bool {
+    one.zip(other).is_some_and(|(one, other)| (one.device, one.inode) == (other.device, other.inode))
 }
 
 /// All of a small file, such as one of keys.

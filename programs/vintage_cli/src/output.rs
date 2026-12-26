@@ -5,7 +5,7 @@
 
 use crate::failure::{Failure, NOT_WHOLE, at, refused, shown};
 use crate::input::Stop;
-use crate::renaming::rename_new;
+use crate::renaming::{is_unsupported, rename_new};
 use crate::rights::Rights;
 use randomness::random_key;
 use std::fs::{self, File, OpenOptions};
@@ -36,10 +36,19 @@ struct Hidden {
     hidden: PathBuf,
     path: PathBuf,
     folder: PathBuf,
-    /// Nothing had the name when the work began.
-    is_new: bool,
+    naming: Naming,
     /// How many bytes more a file may get here.
     left: u64,
+}
+
+/// What may happen to a file that has the name already.
+enum Naming {
+    /// It was there when the output was opened, and is replaced.
+    Replace,
+    /// None was there. One that appeared meanwhile stays, if the file system has a step for that.
+    New,
+    /// A file of keys, which never replaces anything. Without that step there is none.
+    Keys,
 }
 
 impl Output {
@@ -50,6 +59,14 @@ impl Output {
             Some(path) => place(path, mode, stop)?,
         };
         Ok(Output { place, has_sent: false })
+    }
+
+    /// For keys. The file is for its owner alone, and nothing is replaced.
+    pub fn create(path: &Path, stop: &mut Stop) -> Result<Output, Failure> {
+        if fs::symlink_metadata(path).is_ok() {
+            return Err(is_there(path));
+        }
+        Ok(Output { place: hide(path.to_path_buf(), None, FOR_OWNER, Naming::Keys, stop)?, has_sent: false })
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> Result<(), Failure> {
@@ -76,7 +93,7 @@ impl Output {
 
     /// The end of the work: with all that was written, or with nothing if it failed.
     pub fn close(self, done: Result<(), Failure>) -> Result<(), Failure> {
-        let Hidden { file, hidden, path, folder, is_new, .. } = match self.place {
+        let Hidden { file, hidden, path, folder, naming, .. } = match self.place {
             Place::Hidden(hidden) => hidden,
             _ => {
                 return done.map_err(|failure| {
@@ -89,21 +106,17 @@ impl Output {
             }
         };
         let named = done.and_then(|()| {
-            let rename = || if is_new { rename_new(&hidden, &path) } else { fs::rename(&hidden, &path) };
-            file.sync_all().and_then(|()| rename()).map_err(|error| {
-                if error.kind() == ErrorKind::AlreadyExists {
-                    refused(format!("{} appeared while this program worked, and is not replaced", shown(&path)))
-                } else {
-                    at(&path, &error)
-                }
-            })
+            file.sync_all().map_err(|error| at(&path, &error))?;
+            give_name(&hidden, &path, &naming)
         });
         match named {
-            // The file has its name. A folder that can't be synced loses at most that, and only if the power fails now.
-            Ok(()) => {
-                let _ = File::open(&folder).and_then(|folder| folder.sync_all());
-                Ok(())
-            }
+            // Only now is the name on the disk too.
+            Ok(()) => File::open(&folder).and_then(|folder| folder.sync_all()).map_err(|error| {
+                refused(format!(
+                    "{} is there and whole, but it may not survive a power cut, since its folder can't be synced: {error}",
+                    shown(&path)
+                ))
+            }),
             Err(mut failure) => {
                 if let Err(error) = fs::remove_file(&hidden) {
                     failure.message = format!("{}\n{} is left over: {error}", failure.message, shown(&hidden));
@@ -112,6 +125,34 @@ impl Output {
             }
         }
     }
+}
+
+fn give_name(hidden: &Path, path: &Path, naming: &Naming) -> Result<(), Failure> {
+    let failed = |error: io::Error| at(path, &error);
+    if matches!(naming, Naming::Replace) {
+        return fs::rename(hidden, path).map_err(failed);
+    }
+    match rename_new(hidden, path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(is_there(path)),
+        Err(error) if is_unsupported(&error) && matches!(naming, Naming::Keys) => Err(refused(format!(
+            "{}: this file system can't make sure that no other file is replaced, so take another folder for keys: {error}",
+            shown(path)
+        ))),
+        Err(error) if is_unsupported(&error) => {
+            if fs::symlink_metadata(path).is_ok() {
+                return Err(is_there(path));
+            }
+            // A file that appears right now is replaced.
+            fs::rename(hidden, path).map_err(failed)
+        }
+        Err(error) => Err(failed(error)),
+    }
+}
+
+/// It wasn't when the output was opened, or it is one for keys.
+fn is_there(path: &Path) -> Failure {
+    refused(format!("{} is there already, and is not replaced", shown(path)))
 }
 
 fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
@@ -129,6 +170,12 @@ fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
         Err(error) if error.kind() == ErrorKind::NotFound && fs::symlink_metadata(path).is_err() => (path.to_path_buf(), None),
         Err(error) => return Err(failed(error)),
     };
+    let naming = if rights.is_some() { Naming::Replace } else { Naming::New };
+    hide(path, rights, mode, naming, stop)
+}
+
+/// Makes the hidden file. From here on, `stop` listens.
+fn hide(path: PathBuf, rights: Option<Rights>, mode: u32, naming: Naming, stop: &mut Stop) -> Result<Place, Failure> {
     if path.file_name().is_none() {
         return Err(refused(format!("{} is not the name of a file", shown(&path))));
     }
@@ -145,7 +192,6 @@ fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
     let file = OpenOptions::new().write(true).create_new(true).mode(mode).open(&hidden).map_err(|error| {
         refused(format!("{}: no new file can be made in this folder, and the output is one until it is whole: {error}", shown(&folder)))
     })?;
-    let is_new = rights.is_none();
     if let Some(rights) = rights {
         if let Err(error) = rights.give(&file) {
             let _ = fs::remove_file(&hidden);
@@ -153,7 +199,7 @@ fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
             return Err(refused(format!("{path}: a new file can't get the owner and the rights of this one, so take another name: {error}")));
         }
     }
-    Ok(Place::Hidden(Hidden { file, hidden, path, folder, is_new, left: most_bytes() }))
+    Ok(Place::Hidden(Hidden { file, hidden, path, folder, naming, left: most_bytes() }))
 }
 
 /// The longest file that the user may write, as `ulimit -f` sets it. The system would end the program for one byte more, and
@@ -171,21 +217,4 @@ fn most_bytes() -> u64 {
 fn left_after(left: u64, bytes: &[u8]) -> io::Result<u64> {
     const TOO_LARGE: i32 = 27;
     left.checked_sub(bytes.len() as u64).ok_or_else(|| io::Error::from_raw_os_error(TOO_LARGE))
-}
-
-/// Writes a new file, and never over another one.
-pub fn write_new(path: &Path, mode: u32, text: &[u8]) -> Result<(), Failure> {
-    let failed = |error: io::Error| at(path, &error);
-    left_after(most_bytes(), text).map_err(failed)?;
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(mode).open(path).map_err(|error| {
-        if error.kind() == ErrorKind::AlreadyExists {
-            refused(format!("{} is there already, and `keygen` never replaces a file", shown(path)))
-        } else {
-            failed(error)
-        }
-    })?;
-    file.write_all(text).and_then(|()| file.sync_all()).map_err(|error| {
-        let _ = fs::remove_file(path);
-        failed(error)
-    })
 }
