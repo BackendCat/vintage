@@ -187,7 +187,7 @@ About files:
 - **Permission to give a file its name.** If the system permits creation but forbids hard links, writing an unnamed file can fail at the last step. Check the exit status. The old file stays.
 - **That a replaced file keeps more than its rights.** Dates, extended attributes and special bits (setuid) go. A second hard link keeps the old content.
 - **An old file behind `>`.** The shell empties it first.
-- **A file of keys behind a pipe.** `cat key.txt | vintage keygen -y > key.txt` loses it.
+- **Keys behind a pipe.** Use a separate output, as in `vintage keygen -y -o key.pub key.txt`.
 - **That a content does no harm,** for instance to what a terminal shows.
 - **That nothing is left after `kill -9`, a power cut, too little memory, or a signal that isn't named above** (such as SIGALRM). Two windows are left. If the
   file system has no files without a name (`O_TMPFILE`; NFS has none), or `/proc` is not there, a hidden file `.vintage-...` holds what was written so far.
