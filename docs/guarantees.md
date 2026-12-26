@@ -14,7 +14,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | Promise | Held by | Where |
 |---|---|---|
 | What is encrypted with a passphrase opens with it, byte for byte, at every length below 2^104 bytes, if `most_work` is at least the `work` | proof | `with_passphrase` in `lemmas/RoundTrip.antt` |
-| What is encrypted to a key opens with its secret key if no earlier stanza opens or stops the search with a weak share. Hybrid keys also need ML-KEM agreement | proof with [these premises](#the-premises-of-a-key), tests | `with_key`, `with_hybrid_key`, `compare.py` |
+| Below 2^104 bytes, the secret key opens the content if no earlier stanza opens or stops the search with a weak share. Hybrid keys also need ML-KEM agreement | proof with [these premises](#the-premises-of-a-key), tests | `with_key`, `with_hybrid_key`, `compare.py` |
 | It makes no difference in which parts a file or a content comes | proof | `Sealer::push`, `Opener::push`, `finish`; `compare.py: in_parts` |
 | A file that is valid within the limits is taken: `decrypt` gives a content exactly if the file is valid and has this content | proof | `decrypt` (`IsReadable` in `specs/Lib.antt`) |
 | Both key types exchanged binary and armored files with age 1.4.0 and rage 0.13.0 | tests with two recipients at 63 sizes, 25 random. Passphrase at one size with age | `compare.py` |
