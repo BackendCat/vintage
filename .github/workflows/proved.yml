@@ -76,8 +76,10 @@ jobs:
           cd .cache/upstream/rattle
           bazel build --jobs=4 --local_resources=memory=12288 --output_groups=code //library/{core,os,access,heap,global,alloc,std}
 
-      - name: age, rage and the published vectors
-        run: tests/fetch.sh
+      - name: age, rage and the published vectors, and strace
+        run: |
+          tests/fetch.sh
+          sudo apt-get update && sudo apt-get install --yes strace
 
       # The program is taken out of the archive again, so that what is tested is what people download.
       - name: Tests of the program in the archive

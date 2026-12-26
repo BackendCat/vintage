@@ -11,7 +11,7 @@
 
 ## Setting up
 
-You need x86-64 Linux with AVX2, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, a C compiler, Python 3.14, and `setfacl`. Rattle has to
+You need x86-64 Linux with AVX2, [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, a C compiler, Python 3.14, `setfacl` and `strace`. Rattle has to
 be in `.cache/upstream`, at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` and with its compiler in `rattle/build/rattle`.
 [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt#on-your-computer) says how to unpack one that is already built.
 
@@ -40,6 +40,7 @@ tests/run.sh
 - `tests/program.py` runs the terminal program: calls, messages and keys.
 - `tests/passphrases.py` types passphrases at a terminal.
 - `tests/outputs.py` looks at files: what is written and what stays, also after a signal or with a closed descriptor.
+- `tests/steps.py` stops the program, or lets the system fail, at each single step of writing a file.
 - `tests/large.py` sends 1 GiB through little memory.
 - `tests/speed.py` measures against age and rage. It isn't part of `tests/run.sh`.
 

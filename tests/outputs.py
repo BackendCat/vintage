@@ -59,10 +59,13 @@ status, _, error = run("sh", "-c", f'"$VINTAGE" -r {recipient} plain > /dev/full
 check("the standard output is full", (status, "Throw it away" in error), (3, True))
 
 os.mkfifo(WORK / "pipe")
-reader = subprocess.Popen(["cat", WORK / "pipe"], stdout=subprocess.PIPE)
-status, _, _ = vintage("-d", "-i", keys, "-o", "pipe", file)
-check("the output is a pipe with a name", (status, reader.communicate()[0]), (0, content))
+with open(WORK / "received", "wb") as received:
+    reader = subprocess.Popen(["cat", WORK / "pipe"], stdout=received)
+    status, _, _ = vintage("-d", "-i", keys, "-o", "pipe", file)
+    reader.wait(60)
+check("the output is a pipe with a name", (status, (WORK / "received").read_bytes()), (0, content))
 (WORK / "pipe").unlink()
+(WORK / "received").unlink()
 status, _, error = run("sh", "-c", f'{{ "$VINTAGE" -d -i keys.txt file.age; echo "ends with $?" >&2; }} | head -c 10 > /dev/null')
 check("the reader goes away", ("ends with 3" in error or "ends with 0" in error), True)
 
@@ -83,6 +86,16 @@ for arguments in (["-d", "-i", keys, "-o", out, file], ["-r", recipient, "-o", o
 leaves_nothing("outputs")
 for path in "/dev/stdout", "/dev/fd/1", "/proc/self/fd/1":
     check(f"{path}, which is a pipe", vintage("-d", "-i", keys, "-o", path, file)[:2], (0, content))
+
+for arguments in ["keygen"], ["keygen", "-y", keys]:
+    with open("/dev/full", "wb") as full:
+        done = subprocess.run([PROGRAM, *arguments], stdout=full, stderr=subprocess.PIPE, env=ENVIRONMENT, cwd=WORK, timeout=60)
+    check(f"{arguments[:2]}: the standard output is full", (done.returncode, b"Throw it away" in done.stderr), (3, True))
+folder.chmod(0o300)
+status, _, error = vintage("-d", "-i", keys, "-o", folder / "new", file)
+folder.chmod(0o700)
+check("a folder that can't be read, so not synced", (status, "may not survive a power cut" in error, (folder / "new").read_bytes()), (1, True, content))
+(folder / "new").unlink()
 
 # ---- A file that is read is never written
 
