@@ -2,7 +2,7 @@
 
 This caller uses the public vintage tag `v0.4.2`. This queue accepts nonempty plaintext. Hold the bytes returned by push until finish succeeds and include the tail returned by finish. The cap of 20 allows up to 2^20 scrypt rounds at 1 KiB each. The cap is clamped to 24. The small cost of 12 and the fixed password are for a test only. The second transfer contains only a header line.
 
-Start in an empty directory on x86-64 Linux with AVX2. Use Bash, Git, GCC, Python 3, curl,
+Start in an empty folder on x86-64-v3 Linux. Use Bash, Git, GCC, Python 3, curl,
 GNU tar, zstd, sha256sum and Bazelisk installed as `bazel`. The compiler
 archive is the unofficial Rattle build used in CI. The root module supplies
 all overrides, including those needed by dependencies.
