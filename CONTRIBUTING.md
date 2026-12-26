@@ -19,7 +19,7 @@ be in `.cache/upstream`, at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` an
 
 ```sh
 bazel build //...                 # with all proofs
-tests/refused/code.sh             # plants bugs, which the proved build has to refuse
+PASSHASH="$(bazel info output_base)/external/passhash+" tests/refused/code.sh  # includes ChaCha20
 python3 tests/readme.py           # the README shows its example as the file has it
 ```
 

@@ -66,7 +66,7 @@ jobs:
       - name: Planted bugs are refused by the proved build
         env:
           RATTLE_BUILD: bazel build --noshow_progress --jobs=4 --local_resources=memory=12288
-        run: tests/refused/code.sh
+        run: PASSHASH="$(bazel info output_base)/external/passhash+" tests/refused/code.sh
 
       - name: Library of the compiler without proofs, and the sources of the libraries, for the tests of the parts
         run: |

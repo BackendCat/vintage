@@ -17,6 +17,8 @@ copy() {
   mkdir "$work"
   if [ "$1" = vintage ]; then
     cp -r src specs lemmas proofs BUILD.bazel "$work"
+  elif [ "$1" = sealing/chacha20 ]; then
+    cp -r "${PASSHASH:-.cache/passhash}/$1/." "$work"
   else
     cp -r "$1/." "$work"
   fi
