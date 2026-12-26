@@ -65,7 +65,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | If the folder, or the file under its new name, can't be synced, the new file is there and whole, and the status is 4: it may not survive a power cut | tests | `steps.py`; `outputs.py`, Where the output goes |
 | A signal that is ignored when the program starts, as by `nohup`, doesn't stop it, if `/proc` is there to tell | tests | `outputs.py`, Interrupted |
 | A FILE that is replaced keeps its owner, its group, what each may read, write and execute, and its access list. If the new one can't get them, it is refused | tests for all but the owner, which would need root | `outputs.py`, Where the output goes |
-| A decrypted file that is new can be read and written by its owner alone. Other outputs get the rights that the system gives to new files | tests | the same |
+| New decrypted files request owner read and write access only. The umask can remove either. Other outputs use system defaults | tests | the same |
 | A link stays a link | tests | the same |
 | Vintage refuses direct writes to an input or key file. Shell `>` can erase it first. A pipe hides the source | tests | `outputs.py`, A file that is read is never written |
 | If nothing has the name when the output is opened, nothing is replaced: a file that appears later stays, and the new one is refused. The output is opened after the keys were read, and for decrypting after the header | tests; on a file system without such a step, such as NFS, a moment is left | `outputs.py`, Interrupted |
