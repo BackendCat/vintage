@@ -2,6 +2,7 @@
 
 import os
 import random
+import resource
 
 from kit import PROGRAM, at_terminal, check, new_key, report, vintage, written
 
@@ -88,8 +89,25 @@ def damage(*options):
     check("another key", (status, "none of these keys opens it" in error), (1, True))
 
 
+def many_kinds():
+    """A header with a hundred thousand kinds of recipients took 11 seconds, and all of them were shown."""
+    keys, _ = new_key("kinds.txt")
+    share = b"-> X25519 " + b"A" * 43 + b"\n" + b"A" * 43 + b"\n"
+    ways = "It is encrypted in ways that this program doesn't have, and age or a plugin of it may: "
+    for count, shown in (3, "k0, k1, k2"), (8, "k0, k1, k2, k3, k4, k5, k6, k7"), (100_000, "k0, k1, k2, k3, k4, k5, k6, k7, and others"):
+        kinds = b"".join(b"-> k%d\n\n" % number for number in range(count))
+        file = b"age-encryption.org/v1\n-> k0\n\n" + share + kinds + b"--- " + b"A" * 43 + b"\n" + bytes(116)
+        before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+        status, output, error = vintage("-d", "-i", keys, given=file)
+        took = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
+        check(f"{count} kinds: refused", (status, output), (1, b""))
+        check(f"{count} kinds: named", error.strip().partition("damaged. ")[2], ways + shown)
+        check(f"{count} kinds: in 2 seconds", took < 2 or took, True)
+
+
 damage()
 damage("-pq=false")
+many_kinds()
 word = b"right"
 written("content", content)
 check("encrypted", at_terminal(PROGRAM, "-p", "-o", "word.age", "content", typed=[word, word])[0], 0)

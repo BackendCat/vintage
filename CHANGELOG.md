@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A file with very many kinds of recipients is refused at once, and eight of them are named. A made-up one of 0.9 MB took 11 seconds.
+
 ## 0.4.0 - 2026-12-26
 
 - Read passphrase-encrypted native identities with `-i` and `keygen -y`. Use vintage.sh for a hidden prompt. Old versions still read the data files.

@@ -39,6 +39,8 @@ const SET_DUMPABLE: u32 = 4;
 const GET_FLAGS: u32 = 1;
 /// What age takes for a new file. About a second and 256 MiB.
 const NEW_WORK: u8 = 18;
+/// A header has room for 250,000 kinds, and nobody reads more than a few.
+const NAMED_KINDS: usize = 8;
 const VERSION: &str = "0.4.0";
 const QUIET: &str = "SILENCE_I_KNOW_ITS_NOT_SAFE";
 
@@ -376,9 +378,14 @@ fn other_kinds(stanzas: &[Stanza]) -> String {
     for stanza in stanzas {
         let Some(name) = stanza.arguments.first() else { continue };
         let name = failure::brief(&String::from_utf8_lossy(name));
-        if !is_for_key(stanza) && !kinds.contains(&name) {
-            kinds.push(name);
+        if is_for_key(stanza) || kinds.contains(&name) {
+            continue;
         }
+        if kinds.len() == NAMED_KINDS {
+            kinds.push(String::from("and others"));
+            break;
+        }
+        kinds.push(name);
     }
     if kinds.is_empty() {
         return String::new();
