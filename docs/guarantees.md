@@ -17,7 +17,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | What is encrypted to a key opens with its secret key if no earlier stanza opens or stops the search with a weak share. Hybrid keys also need ML-KEM agreement | proof with [these premises](#the-premises-of-a-key), tests | `with_key`, `with_hybrid_key`, `compare.py` |
 | It makes no difference in which parts a file or a content comes | proof | `Sealer::push`, `Opener::push`, `finish`; `compare.py: in_parts` |
 | A file that is valid within the limits is taken: `decrypt` gives a content exactly if the file is valid and has this content | proof | `decrypt` (`IsReadable` in `specs/Lib.antt`) |
-| age 1.4.0 and rage 0.13.0 read what this program writes, and the other way round, as bytes and as text, for both kinds of keys | tests at 63 sizes, 25 of them by chance; a passphrase at one size and only with age | `compare.py` |
+| Both key types exchanged binary and armored files with age 1.4.0 and rage 0.13.0 | tests with two recipients at 63 sizes, 25 random. Passphrase at one size with age | `compare.py` |
 | All 147 vectors of age's test suite end as they have to | tests | `vectors.py` |
 
 **Notice what is wrong**
@@ -88,7 +88,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | Promise | Held by | Where |
 |---|---|---|
 | A file for several people opens for each of them | tests with two; proof for each one under the premises above | `compare.py` |
-| A file is for 1024 recipients at most, since age reads no more. More are refused before anything is written | proof that both library calls terminate with `TooMany` and no system calls above 1024, tests of the program's output at 1024 and 1025 | `Sealer::new`, `encrypt` (`total_if`, `excess`, `io`); `program.py`, Many recipients |
+| Vintage writes up to 1024 recipients and can read more within the header limit. Age caps stanzas at 1024 including the extra one rage writes | proof that both library calls terminate with `TooMany` and no system calls above 1024, tests of the program's output at 1024 and 1025 | `Sealer::new`, `encrypt` (`total_if`, `excess`, `io`); `program.py`, Many recipients |
 | `-e -i FILE` encrypts to every key in FILE of secret keys. No date in it counts | tests with two | `program.py`, Keys |
 | A file of keys with both kinds opens files of both | tests | `program.py`, Keys |
 | A file is never encrypted to both kinds at once, since the old one would undo what the new one is for | the type `Recipients`; tests | `src/sealing.rt`; `program.py`, The call |
