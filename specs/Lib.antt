@@ -193,3 +193,7 @@ IsWhy (Hybrid keys) why = IsNoKeyOrNone keys why
 IsWhy (X25519 keys) why = IsWeakOrNone keys why
 IsWhy (Passphrase _ work) Work = (0 < work) × (work ≤ 24) → ⊥
 IsWhy (Passphrase _ _) _ = ⊥
+
+abbrev pub Splits : State → Opening → Type 0
+Splits (Front _ _) opening = ⊥
+Splits (Content before) opening = before ≡ opening

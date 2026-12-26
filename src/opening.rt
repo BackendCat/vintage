@@ -90,6 +90,18 @@ impl<'a> Opener<'a> {
         Ok((Opener { identities, most_work, state }, Unfinished { bytes }))
     }
 
+    /// The header must already have been checked.
+    pub fn into_pieces(self) -> Result<PieceReader, Opener<'a>>
+        ensures ready { (reader : _) → result ≡ Ok reader → specs.Splits self.state reader.pieces }
+        ensures waiting { (opener : _) → result ≡ Err opener → opener ≡ self }
+    {
+        let Opener { identities, most_work, state } = self;
+        match state {
+            State::Content(pieces) => Ok(PieceReader { pieces }),
+            State::Front { held, searched } => Err(Opener { identities, most_work, state: State::Front { held, searched } }),
+        }
+    }
+
     /// The end of the content. Only now is it known that the file is whole.
     pub fn finish(self) -> Result<Vec<u8>, Refused>
         ensures { (last : _) → (result ≡ Ok last) ↔ specs.IsLeft self [] last }
@@ -219,5 +231,49 @@ fn key_of(identities: &[Identity], most_work: u8, header: &Header) -> Result<[u8
         Unwrapped::Key(_) => Err(Refused::ChangedHeader),
         Unwrapped::NotOurs => Err(Refused::NotForUs),
         Unwrapped::Weak => Err(Refused::WeakShare),
+    }
+}
+
+/// Individual checks can run ahead. Accept their results in order and stop on any failure.
+pub struct PieceReader {
+    pieces: Opening,
+}
+
+impl PieceReader {
+    pub fn prepare(self, part: &[u8]) -> Result<(PieceReader, Option<payload::Check>), Refused>
+        requires { length part.now ≤ 65536 }
+        ensures ready {
+            (next job : _) → result ≡ Ok (next, job)
+                → specs.payload.Prepared self.pieces part.now (Ok (next.pieces, job))
+        }
+        ensures refused {
+            (why : _) → result ≡ Err why → (more content : _)
+                → specs.payload.IsLeft self.pieces (part.now ++ more) content → ⊥
+        }
+    {
+        match self.pieces.prepare(part) {
+            Ok((pieces, check)) => Ok((PieceReader { pieces }, check)),
+            Err(fault) => Err(why(fault)),
+        }
+    }
+
+    /// This checks the last piece. Every earlier check must also have succeeded.
+    pub fn last_piece(self) -> Result<Vec<u8>, Refused>
+        ensures { (last : _) → (result ≡ Ok last) ↔ specs.payload.IsLeft self.pieces [] last }
+    {
+        last_content(self.pieces)
+    }
+
+    pub fn abandon(self) {
+        drop(self.pieces);
+    }
+}
+
+pub fn checked(check: payload::Check) -> Result<Vec<u8>, Refused>
+    ensures { (text : _) → (result ≡ Ok text) ↔ specs.payload.Accepts check text }
+{
+    match check.open() {
+        Ok(bytes) => Ok(bytes),
+        Err(fault) => Err(why(fault)),
     }
 }

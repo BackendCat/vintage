@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aead.specs use seal
 from Rattle.core.specs.Numbers.Bits use big_endian
-from Rattle.payload.types use Fault, Opening, Piece, Sealing
+from Rattle.payload.types use Check, Fault, Opening, Piece, Sealing
 from std.Option use Option, none, some
 from RattleGenerated.Prelude use Err, Ok, Result
 from native.List use drop, length, take
@@ -104,3 +104,16 @@ abbrev pub HasOpened : (key read given : List ℕ) (number : ℕ) (held : List �
 HasOpened key read given number held =
     (pieces : List (List ℕ)) × AreWhole pieces × (number ≡ length pieces) × (given ≡ joined pieces)
     × (read ≡ sealed_on key 0 pieces ++ held)
+
+abbrev pub Accepts : Check → List ℕ → Type 0
+Accepts check text = seal check.key (nonce_of check.number 0) text ≡ check.sealed
+
+-- A read hands out at most one check. Its position is fixed before the worker runs.
+abbrev pub Prepared : Opening → List ℕ → Result (Opening × Option Check) Fault → Type 0
+Prepared it part (Err fault) = Opens it part (Err fault)
+Prepared it part (Ok (after, none)) =
+    (after.key ≡ it.key) × (after.number ≡ it.number) × (after.held ≡ it.held ++ part)
+Prepared it part (Ok (after, some check)) =
+    (check.key ≡ it.key) × (check.number ≡ it.number) × (length check.sealed ≡ 65552)
+    × (it.held ++ part ≡ check.sealed ++ after.held) × (0 < length after.held)
+    × (after.key ≡ it.key) × (after.number ≡ suc it.number)

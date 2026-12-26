@@ -12,5 +12,7 @@ allowances = [
   ("impl-Piece", allocations),
   ("impl-Sealing", allocations),
   ("Opening::impl-Drop", allocations),
+  ("Check::impl-Drop", allocations),
+  ("impl-Check", allocations),
   ("impl-Opening", allocations),
 ]

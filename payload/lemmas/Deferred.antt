@@ -1,0 +1,75 @@
+-- A successful deferred check has both guarantees of Opening.push.
+-- Use the result in input order: each step needs the prefix accepted before it.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌
+from Rattle.aead.specs use seal
+from Rattle.aead.specs.Lemmas.Opening use one_text
+from Rattle.payload.specs use Accepts, HasOpened, IsSealed, Opens, Prepared, nonce_of, sealed_on
+from Rattle.payload.specs.Lemmas.Pieces use IsOpenSoFar, open_start, open_ends, open_goes_on, opened_next
+from Rattle.payload.types use Check, Fault, Opening
+from RattleGenerated.Prelude use Err, Ok
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Advances : Opening → List ℕ → Opening → List ℕ → Type 0
+Advances it part after text =
+    Opens it part (Ok (after, text))
+    × ((read before : List ℕ) → HasOpened it.key read before it.number it.held
+      → (after.key ≡ it.key) × HasOpened it.key (read ++ part) (before ++ text) after.number after.held)
+
+extended : (it : Opening) (part read before : List ℕ) → HasOpened it.key read before it.number it.held
+    → HasOpened it.key (read ++ part) before it.number (it.held ++ part)
+extended it part read before (pieces, full, number, given, is) =
+    (pieces, full, number, given,
+      ap (λ l. l ++ part) is ∙ append_assoc (sealed_on it.key 0 pieces) it.held part)
+
+pub waiting : (it : Opening) (part : List ℕ) (after : Opening)
+    → Prepared it part (Ok (after, none)) → Advances it part after []
+waiting it part after (key, number, held) =
+    (((λ more content is. (content, refl, subst (λ l. IsSealed after.key after.number l content)
+         (sym (append_assoc it.held part more) ∙ ap (λ l. l ++ more) (sym held))
+         (subst (λ n. IsSealed after.key n (it.held ++ (part ++ more)) content) (sym number)
+           (subst (λ k. IsSealed k it.number (it.held ++ (part ++ more)) content) (sym key) is)))),
+       λ more content is. subst (λ l. IsSealed it.key it.number l content) (append_assoc it.held part more)
+         (subst (λ n. IsSealed it.key n ((it.held ++ part) ++ more) content) number
+           (subst (λ k. IsSealed k after.number ((it.held ++ part) ++ more) content) key
+             (subst (λ l. IsSealed after.key after.number (l ++ more) content) held is)))),
+     λ read before was.
+       (key, subst (HasOpened it.key (read ++ part) (before ++ []) after.number) (sym held)
+         (subst (λ n. HasOpened it.key (read ++ part) (before ++ []) n (it.held ++ part)) (sym number)
+           (subst (λ l. HasOpened it.key (read ++ part) l it.number (it.held ++ part)) (sym (append-nil before))
+             (extended it part read before was)))))
+
+pub accepted : (it : Opening) (part : List ℕ) (after : Opening) (check : Check) (text : List ℕ)
+    → Prepared it part (Ok (after, some check)) → Accepts check text → Advances it part after text
+accepted it part after check text (key, number, full, split, left, same, next) valid =
+    let k = it.key in
+    let n = it.number in
+    let nonce = nonce_of n 0 in
+    let all = it.held ++ part in
+    let tag : seal k nonce text ≡ check.sealed =
+      sym (λ i. seal (key i) (nonce_of (number i) 0) text) ∙ valid in
+    let step = open_goes_on k n all [] n all check.sealed after.held text (open_start k n all) split full left tag
+      (λ other is. one_text k nonce other text (is ∙ sym tag)) in
+    let moved : IsOpenSoFar k n all text after.number after.held =
+      subst (λ m. IsOpenSoFar k n all text m after.held) (sym next) step in
+    (((λ more content is.
+         let out = moved.0 more content (subst (λ l. IsSealed k n l content) (sym (append_assoc it.held part more)) is) in
+         (out.0, out.1, subst (λ x. IsSealed x after.number (after.held ++ more) out.0) (sym same) out.2)),
+       λ more rest is. subst (λ l. IsSealed k n l (text ++ rest)) (append_assoc it.held part more)
+         (moved.1 more rest (subst (λ x. IsSealed x after.number (after.held ++ more) rest) same is))),
+     λ read before was.
+       (same, subst (λ m. HasOpened k (read ++ part) (before ++ text) m after.held) (sym next)
+         (opened_next k (read ++ part) before n all check.sealed after.held text (extended it part read before was)
+           split full tag)))
+
+pub refused : (it : Opening) (part : List ℕ) (after : Opening) (check : Check) (fault : Fault)
+    → Prepared it part (Ok (after, some check)) → ((text : List ℕ) → Accepts check text → ⊥)
+    → Opens it part (Err fault)
+refused it part after check fault (key, number, full, split, left, _, _) bad more content whole =
+    let all = it.held ++ part in
+    open_ends it.key it.number all [] it.number all check.sealed after.held
+      (open_start it.key it.number all) split full left
+      (λ text is _. bad text ((λ i. seal (key i) (nonce_of (number i) 0) text) ∙ is))
+      more content (subst (λ l. IsSealed it.key it.number l content) (sym (append_assoc it.held part more)) whole)

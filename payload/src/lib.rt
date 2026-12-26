@@ -121,6 +121,29 @@ impl Opening {
         Opening { key, number: 0, held: Vec::new() }
     }
 
+    /// Assign a number before checking a piece. A failure invalidates all later work.
+    pub fn prepare(self, part: &[u8]) -> Result<(Opening, Option<Check>), Fault>
+        requires { length part.now ≤ 65536 }
+        ensures { specs.Prepared self part.now result }
+    {
+        let Opening { key, number, mut held } = self;
+        let at = SEALED - held.len();
+        if part.len() <= at {
+            held.extend_from_slice(part);
+            return Ok((Opening { key, number, held }, None));
+        }
+        held.extend_from_slice(&part[..at]);
+        let rest = part[at..].to_vec();
+        let check = Check { key, number, sealed: held };
+        if number + 1 == NUMBERS {
+            return Err(match check.open() {
+                Err(fault) => fault,
+                Ok(_) => Fault::Longer,
+            });
+        }
+        Ok((Opening { key, number: number + 1, held: rest }, Some(check)))
+    }
+
     /// The content of all pieces that are whole and surely not the last one.
     pub fn push(self, sealed: &[u8]) -> Result<(Opening, Vec<u8>), Fault>
         ensures opens { specs.Opens self sealed.now result }
@@ -172,4 +195,26 @@ fn nonce(number: u128, is_last: bool) -> [u8; 12]
     nonce[..11].copy_from_slice(&number.to_be_bytes()[5..]);
     nonce[11] = is_last as u8;
     nonce
+}
+
+/// One candidate for a non-final piece. Its tag covers its position.
+#[derive(Drop)]
+pub struct Check {
+    key: [u8; 32],
+    number: u128,
+    sealed: Vec<u8>,
+}
+
+impl Check {
+    pub fn open(self) -> Result<Vec<u8>, Fault>
+        ensures { (text : _) → (result ≡ Ok text) ↔ specs.Accepts self text }
+    {
+        match open(&self.key, &nonce(self.number, false), &self.sealed) {
+            Some(text) => Ok(text),
+            None => {
+                let was_last = open(&self.key, &nonce(self.number, true), &self.sealed).is_some();
+                Err(if was_last { Fault::Longer } else { Fault::Damaged })
+            }
+        }
+    }
 }

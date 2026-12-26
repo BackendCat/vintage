@@ -4,13 +4,14 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌
 from Rattle.aead.specs use seal
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.payload.crate.needs use
+    impl-Opening-prepare-returns-goal, impl-Opening-prepare-returns-then-number-goal,
     impl-Opening-finish-returns-goal, impl-Opening-push-loop-rest-preserved-goal, impl-Opening-push-returns-else-open-clause-opens-goal,
     impl-Opening-push-returns-clause-came-goal,
     impl-Opening-push-returns-clause-opens-goal, impl-Opening-push-returns-then-number-clause-opens-goal, impl-Sealing-finish-returns-goal,
     impl-Sealing-prepare-returns-goal, impl-Sealing-push-loop-rest-preserved-goal
 from Rattle.payload.specs use HasOpened, IsLeft, IsSealed, Opens, cut, nonce_of, sealed
 from Rattle.payload.specs.Lemmas.Pieces use
-    IsOpenSoFar, cut-short, is_last, last_piece, more_behind, open_ends, open_goes_on, opened_next, sealed-piece, sealed-wrapped
+    IsOpenSoFar, cut-short, is_last, last_piece, more_behind, open_start, open_ends, open_goes_on, opened_next, sealed-piece, sealed-wrapped
 from RattleGenerated.Prelude use Err, Ok
 from native.List use drop, length, length-append, length-drop, length-take_of_le, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -221,3 +222,34 @@ impl-Sealing-prepare-returns known more =
     ap (λ l. sealed key n (cut l)) split
     ∙ sealed-piece key n part (rest ++ more) full (more_behind rest more some_left)
     ∙ ap (λ l. seal key (nonce_of n 0) part ++ l) (sym next)
+
+assigned : (held part front rest : List ℕ) (at : ℕ)
+    → length held ≤ 65552 → at ≡ 65552 - length held → at < length part
+    → front ≡ held ++ take at part → rest ≡ drop at part
+    → (length front ≡ 65552) × (held ++ part ≡ front ++ rest) × (0 < length rest)
+assigned held part front rest at short fills some_left prefix suffix =
+    (omega (ap length prefix, length-append held (take at part), length-take_of_le at part omega),
+     ap (λ l. held ++ l) (sym (take-append-drop at part))
+     ∙ sym (append_assoc held (take at part) (drop at part))
+     ∙ sym (λ i. prefix i ++ suffix i),
+     omega (ap length suffix, length-drop at part))
+
+pub impl-Opening-prepare-returns {𝓁} : impl-Opening-prepare-returns-goal {𝓁}
+impl-Opening-prepare-returns known =
+    let split = assigned known.args.self.held known.args.part.now known.borrow-extend_from_slice-2.new
+      known.to_vec-rest.result known.at.result known.ranges.self-invariant.short grind grind
+      (grind (with_lists)) (grind (with_lists)) in
+    (refl, refl, split.0, split.1, split.2, refl, omega)
+
+pub impl-Opening-prepare-returns-then-number {𝓁} : impl-Opening-prepare-returns-then-number-goal {𝓁}
+impl-Opening-prepare-returns-then-number known more content whole =
+    let it = known.args.self in
+    let part = known.args.part.now in
+    let front = known.borrow-extend_from_slice-2.new in
+    let rest = known.to_vec-rest.result in
+    let split = assigned it.held part front rest known.at.result known.ranges.self-invariant.short grind grind
+      (grind (with_lists)) (grind (with_lists)) in
+    open_ends it.key it.number (it.held ++ part) [] it.number (it.held ++ part) front rest
+      (open_start it.key it.number (it.held ++ part)) split.1 split.0 split.2
+      (λ piece is few. omega (few, known.if-number.is)) more content
+      (subst (λ l. IsSealed it.key it.number l content) (sym (append_assoc it.held part more)) whole)
