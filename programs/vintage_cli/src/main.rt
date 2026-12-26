@@ -9,6 +9,7 @@ mod failure;
 mod input;
 mod key_files;
 mod output;
+mod renaming;
 mod rights;
 mod words;
 
@@ -16,27 +17,34 @@ use arguments::{Call, From, Request, To, USAGE, request};
 use asking::{new_passphrase, passphrase};
 use failure::{Failure, note, refused, wrong_call};
 use header::Stanza;
-use input::{Input, Stop, are_same};
+use input::{Input, STANDARD_INPUT, STANDARD_OUTPUT, Status, Stop};
 use key_files::{PublicKey, identities, new_pair, public_of, recipient, recipients};
 use output::{FOR_ALL, FOR_OWNER, Output, write_new};
 use randomness::random_key;
 use std::env;
 use std::io::{self, IsTerminal, Write};
 use std::os::linux;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::SystemTime;
-use vintage::{CannotEncrypt, Identity, LONGEST_HEADER, Opener, Recipients, Refused, Sealer};
+use vintage::{CannotEncrypt, Identity, LONGEST_HEADER, MOST_RECIPIENTS, Opener, Recipients, Refused, Sealer};
 use words::in_words;
 
 /// Linux's number for the setting that says whether a crash of this process may leave a file of its memory.
 const SET_DUMPABLE: u32 = 4;
+/// And for asking after a descriptor.
+const GET_FLAGS: u32 = 1;
 /// What age takes for a new file. About a second and 256 MiB.
 const NEW_WORK: u8 = 18;
 const VERSION: &str = "0.1.0";
 const QUIET: &str = "SILENCE_I_KNOW_ITS_NOT_SAFE";
 
 fn main() -> ExitCode {
+    // The next file to be opened would get the number of one that is closed, and a message would be written into that file.
+    if [0, 1, 2].iter().any(|&file| linux::fcntl_getfd(file, GET_FLAGS) < 0) {
+        note("the standard input, the standard output or the standard error is closed. `/dev/null` can stand for each");
+        return ExitCode::from(failure::WRONG_CALL);
+    }
     // Before a secret is in memory. It also keeps the user's other programs from reading that.
     if linux::prctl_set_dumpable(SET_DUMPABLE, 0) != 0 {
         note("the system does not let this program protect its memory");
@@ -64,7 +72,7 @@ fn encrypt(call: &Call, to: &To) -> Result<(), Failure> {
     if call.output.is_none() && !to.is_text && io::stdout().is_terminal() {
         return Err(wrong_call("this would fill the terminal with signs that nobody can read. Take `-o`, `--armor` or a pipe"));
     }
-    check_output(call, &[&to.recipient_files, &to.identity_files])?;
+    check_files(call, &[&to.recipient_files, &to.identity_files])?;
     let mut input = Input::open(call.input.as_deref())?;
     let (recipients, names) = if to.has_passphrase {
         (Recipients::Passphrase { passphrase: new_passphrase()?, work: NEW_WORK }, Vec::new())
@@ -79,36 +87,49 @@ fn encrypt(call: &Call, to: &To) -> Result<(), Failure> {
             let name = names.get(index).map_or("a recipient".to_string(), |name| failure::brief(name));
             refused(format!("{name}: nobody made this key, and others could read what is encrypted to it"))
         }
-        CannotEncrypt::TooMany => refused("there are too many recipients for one file"),
+        CannotEncrypt::TooMany => refused(format!("a file is for {MOST_RECIPIENTS} recipients at most, since age reads no more")),
         CannotEncrypt::NobodyToOpenIt | CannotEncrypt::Work => refused("nobody could open the file"),
     })?;
 
     let mut stop = Stop::new();
-    let mut output = Output::open(call.output.as_deref(), FOR_ALL, &mut stop)?;
-    let done = seal(sealer, &start, to.is_text, &mut input, &mut output, &stop);
+    let mut output = match Output::open(call.output.as_deref(), FOR_ALL, &mut stop) {
+        Ok(output) => output,
+        Err(failure) => {
+            sealer.abandon();
+            return Err(failure);
+        }
+    };
+    let done = seal(sealer, start, to.is_text, &mut input, &mut output, &stop);
     output.close(done)
 }
 
-fn seal(mut sealer: Sealer, start: &[u8], is_text: bool, input: &mut Input, output: &mut Output, stop: &Stop) -> Result<(), Failure> {
+fn seal(mut sealer: Sealer, start: Vec<u8>, is_text: bool, input: &mut Input, output: &mut Output, stop: &Stop) -> Result<(), Failure> {
     let mut armor = None;
+    let mut out = start;
     if is_text {
-        let (writer, line) = armor::Writer::new();
-        output.write(&line)?;
+        let (writer, mut text) = armor::Writer::new();
+        let (writer, more) = writer.push(&out);
+        text.extend_from_slice(&more);
         armor = Some(writer);
+        out = text;
     }
-    let mut sealed = start.to_vec();
     loop {
-        if let Some(writer) = armor.take() {
-            let (writer, text) = writer.push(&sealed);
-            armor = Some(writer);
-            sealed = text;
-        }
-        output.write(&sealed)?;
-        let part = input.read(stop)?;
+        let part = match output.write(&out).and_then(|()| input.read(stop)) {
+            Ok(part) => part,
+            Err(failure) => {
+                sealer.abandon();
+                return Err(failure);
+            }
+        };
         if part.is_empty() {
             break;
         }
-        (sealer, sealed) = sealer.push(&part);
+        (sealer, out) = sealer.push(&part);
+        if let Some(writer) = armor.take() {
+            let (writer, text) = writer.push(&out);
+            armor = Some(writer);
+            out = text;
+        }
     }
     let last = sealer.finish();
     match armor {
@@ -163,7 +184,7 @@ fn for_whom(keys: Vec<PublicKey>) -> Result<Recipients, Failure> {
 }
 
 fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
-    check_output(call, &[&from.identity_files])?;
+    check_files(call, &[&from.identity_files])?;
     let mut source = Source { input: Input::open(call.input.as_deref())?, armor: None, has_begun: false };
     let mut stop = Stop::new();
 
@@ -207,6 +228,9 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
     };
 
     let (mut opener, first) = Opener::new(&identities, from.most_work).push(&held).map_err(words)?;
+    if is_old {
+        warn_of_quantum_computers();
+    }
     let mut output = match Output::open(call.output.as_deref(), FOR_OWNER, &mut stop) {
         Ok(output) => output,
         Err(failure) => {
@@ -214,9 +238,6 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
             return Err(failure);
         }
     };
-    if is_old {
-        warn_of_quantum_computers();
-    }
     let mut bytes = first.bytes;
     let done = loop {
         let next = output.write(&bytes).and_then(|()| source.read(&stop));
@@ -255,8 +276,8 @@ impl Source {
             let part = self.input.read(stop)?;
             if !self.has_begun && !part.is_empty() {
                 self.has_begun = true;
-                // No file that isn't text begins like this.
-                if part[0] == b'-' || part[0].is_ascii_whitespace() {
+                // No file that isn't text begins like this. White space is what `armor` takes for it.
+                if matches!(part[0], b'-' | b' ' | b'\t'..=b'\r') {
                     self.armor = Some(armor::Reader::new());
                 }
             }
@@ -329,8 +350,13 @@ fn new_key(output: Option<PathBuf>, is_hybrid: bool) -> Result<(), Failure> {
     let text = format!("# created: {}\n# public key: {public}\n{secret}\n", date(now.as_secs()));
     let shows_all = output.is_none() && io::stdout().is_terminal();
     match output {
-        Some(path) => write_new(&path, text.as_bytes())?,
-        None => print(&text)?,
+        Some(path) => write_new(&path, FOR_OWNER, text.as_bytes())?,
+        None => {
+            if Status::of_open(STANDARD_OUTPUT).is_some_and(Status::others_read) {
+                note("warning: others on this computer may read the file that the key goes to. `keygen -o` makes one that they can't");
+            }
+            print(&text)?;
+        }
     }
     if !shows_all {
         let _ = writeln!(io::stderr(), "Public key: {public}");
@@ -339,25 +365,34 @@ fn new_key(output: Option<PathBuf>, is_hybrid: bool) -> Result<(), Failure> {
 }
 
 fn public_keys(call: &Call) -> Result<(), Failure> {
-    check_output(call, &[])?;
+    check_files(call, &[])?;
     let identities = identities(call.input.as_deref())?;
     let text: String = identities.iter().filter_map(public_of).map(|key| format!("{}\n", key.text())).collect();
-    let mut stop = Stop::new();
-    let mut output = Output::open(call.output.as_deref(), FOR_ALL, &mut stop)?;
-    let done = output.write(text.as_bytes());
-    output.close(done)
+    match &call.output {
+        Some(path) => write_new(path, FOR_ALL, text.as_bytes()),
+        None => print(&text),
+    }
 }
 
-/// The output takes the place of nothing that is read: a key file would be lost, with all that it opens.
-fn check_output(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
-    if let Some(output) = &call.output {
-        if call.input.as_ref().is_some_and(|input| are_same(input, output)) {
-            return Err(wrong_call("the input and the output are the same file"));
+/// No file is written that is also read. A file of keys would be lost, with all that it opens.
+fn check_files(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
+    let read = |path: Option<&Path>| path.map_or_else(|| Status::of_open(STANDARD_INPUT), Status::of);
+    let input = read(call.input.as_deref());
+    let output = match &call.output {
+        Some(path) => Status::of(path),
+        None => Status::of_open(STANDARD_OUTPUT),
+    };
+    let is_written = |file: Option<Status>| file == output && file.is_some_and(Status::is_file);
+    if is_written(input) {
+        return Err(wrong_call("the input and the output are the same file"));
+    }
+    for path in key_files.iter().flat_map(|paths| paths.iter()) {
+        let keys = read(key_files::named(path));
+        if is_written(keys) {
+            return Err(wrong_call("the output is one of the files with the keys, which would be lost"));
         }
-        for path in key_files.iter().flat_map(|paths| paths.iter()) {
-            if are_same(path, output) {
-                return Err(wrong_call("the output is one of the files with the keys, which would be lost"));
-            }
+        if keys == input && keys.is_some_and(Status::is_pipe) {
+            return Err(wrong_call("the keys and the input would be read from the same pipe"));
         }
     }
     Ok(())

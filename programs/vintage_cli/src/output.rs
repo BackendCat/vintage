@@ -5,10 +5,12 @@
 
 use crate::failure::{Failure, NOT_WHOLE, at, refused, shown};
 use crate::input::Stop;
+use crate::renaming::rename_new;
 use crate::rights::Rights;
 use randomness::random_key;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
+use std::os::linux;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
@@ -34,6 +36,10 @@ struct Hidden {
     hidden: PathBuf,
     path: PathBuf,
     folder: PathBuf,
+    /// Nothing had the name when the work began.
+    is_new: bool,
+    /// How many bytes more a file may get here.
+    left: u64,
 }
 
 impl Output {
@@ -51,7 +57,10 @@ impl Output {
             return Ok(());
         }
         match &mut self.place {
-            Place::Hidden(hidden) => hidden.file.write_all(bytes).map_err(|error| at(&hidden.path, &error)),
+            Place::Hidden(hidden) => {
+                hidden.left = left_after(hidden.left, bytes).map_err(|error| at(&hidden.path, &error))?;
+                hidden.file.write_all(bytes).map_err(|error| at(&hidden.path, &error))
+            }
             Place::Standard => {
                 self.has_sent = true;
                 let mut output = io::stdout().lock();
@@ -67,7 +76,7 @@ impl Output {
 
     /// The end of the work: with all that was written, or with nothing if it failed.
     pub fn close(self, done: Result<(), Failure>) -> Result<(), Failure> {
-        let Hidden { file, hidden, path, folder } = match self.place {
+        let Hidden { file, hidden, path, folder, is_new, .. } = match self.place {
             Place::Hidden(hidden) => hidden,
             _ => {
                 return done.map_err(|failure| {
@@ -80,7 +89,14 @@ impl Output {
             }
         };
         let named = done.and_then(|()| {
-            file.sync_all().and_then(|()| fs::rename(&hidden, &path)).map_err(|error| at(&path, &error))
+            let rename = || if is_new { rename_new(&hidden, &path) } else { fs::rename(&hidden, &path) };
+            file.sync_all().and_then(|()| rename()).map_err(|error| {
+                if error.kind() == ErrorKind::AlreadyExists {
+                    refused(format!("{} appeared while this program worked, and is not replaced", shown(&path)))
+                } else {
+                    at(&path, &error)
+                }
+            })
         });
         match named {
             // The file has its name. A folder that can't be synced loses at most that, and only if the power fails now.
@@ -100,16 +116,15 @@ impl Output {
 
 fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
     let failed = |error: io::Error| at(path, &error);
-    // So that a link stays one, and what it leads to is replaced.
-    let (path, rights) = match fs::canonicalize(path) {
-        Ok(real) => {
-            // It fails for a folder, and for a file that is protected.
-            let file = OpenOptions::new().write(true).open(&real).map_err(failed)?;
+    // It fails for a folder, and for a file that is protected.
+    let (path, rights) = match OpenOptions::new().write(true).open(path) {
+        Ok(file) => {
             if !file.metadata().map_err(failed)?.is_file() {
-                return Ok(Place::Stream(file, real));
+                return Ok(Place::Stream(file, path.to_path_buf()));
             }
-            let rights = Rights::of(&file).map_err(failed)?;
-            (real, Some(rights))
+            // So that a link stays one, and what it leads to is replaced.
+            let real = fs::canonicalize(path).map_err(failed)?;
+            (real, Some(Rights::of(&file).map_err(failed)?))
         }
         Err(error) if error.kind() == ErrorKind::NotFound && fs::symlink_metadata(path).is_err() => (path.to_path_buf(), None),
         Err(error) => return Err(failed(error)),
@@ -130,6 +145,7 @@ fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
     let file = OpenOptions::new().write(true).create_new(true).mode(mode).open(&hidden).map_err(|error| {
         refused(format!("{}: no new file can be made in this folder, and the output is one until it is whole: {error}", shown(&folder)))
     })?;
+    let is_new = rights.is_none();
     if let Some(rights) = rights {
         if let Err(error) = rights.give(&file) {
             let _ = fs::remove_file(&hidden);
@@ -137,15 +153,33 @@ fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
             return Err(refused(format!("{path}: a new file can't get the owner and the rights of this one, so take another name: {error}")));
         }
     }
-    Ok(Place::Hidden(Hidden { file, hidden, path, folder }))
+    Ok(Place::Hidden(Hidden { file, hidden, path, folder, is_new, left: most_bytes() }))
 }
 
-/// Writes a new file that only its owner may read, and never over another one.
-pub fn write_new(path: &Path, text: &[u8]) -> Result<(), Failure> {
+/// The longest file that the user may write, as `ulimit -f` sets it. The system would end the program for one byte more, and
+/// the hidden file would be left over.
+fn most_bytes() -> u64 {
+    const THIS_PROCESS: u32 = 0;
+    const FILE_SIZE: u32 = 1;
+    // What counts, and then what it could be raised to.
+    let mut limits = [0; 16];
+    let answer = linux::prlimit64(THIS_PROCESS, FILE_SIZE, 0, &mut limits);
+    let limit = limits.first_chunk::<8>().map(|bytes| u64::from_le_bytes(*bytes));
+    if answer == 0 { limit.unwrap_or(u64::MAX) } else { u64::MAX }
+}
+
+fn left_after(left: u64, bytes: &[u8]) -> io::Result<u64> {
+    const TOO_LARGE: i32 = 27;
+    left.checked_sub(bytes.len() as u64).ok_or_else(|| io::Error::from_raw_os_error(TOO_LARGE))
+}
+
+/// Writes a new file, and never over another one.
+pub fn write_new(path: &Path, mode: u32, text: &[u8]) -> Result<(), Failure> {
     let failed = |error: io::Error| at(path, &error);
-    let mut file = OpenOptions::new().write(true).create_new(true).mode(FOR_OWNER).open(path).map_err(|error| {
+    left_after(most_bytes(), text).map_err(failed)?;
+    let mut file = OpenOptions::new().write(true).create_new(true).mode(mode).open(path).map_err(|error| {
         if error.kind() == ErrorKind::AlreadyExists {
-            refused(format!("{} is there already, and a file of keys is never replaced", shown(path)))
+            refused(format!("{} is there already, and `keygen` never replaces a file", shown(path)))
         } else {
             failed(error)
         }

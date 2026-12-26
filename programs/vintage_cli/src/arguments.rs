@@ -140,7 +140,7 @@ impl Options {
             Some(at) => (&name[..at], Some(&name[at + 1..])),
             None => (name, None),
         };
-        let shown = String::from_utf8_lossy(name).into_owned();
+        let shown = crate::failure::brief(&String::from_utf8_lossy(name));
         if name == b"pq" {
             self.is_hybrid = Some(match given {
                 None | Some(b"true") => true,
@@ -216,6 +216,11 @@ impl Options {
     fn files(self, call: Call) -> Result<Request, String> {
         if self.prints_public || self.is_hybrid.is_some() {
             return Err("`-y` and `-pq` belong to `keygen`".to_string());
+        }
+        let keys = self.recipient_files.iter().chain(self.identity_files.iter());
+        let from_input = keys.filter(|path| !is_named(path)).count();
+        if from_input > usize::from(call.input.is_some()) {
+            return Err("the standard input would be read for two things. Name the INPUT, or the files with the keys".to_string());
         }
         if self.encrypts && self.decrypts {
             return Err("`--encrypt` and `--decrypt` can't stand together".to_string());

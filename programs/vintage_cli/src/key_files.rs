@@ -1,7 +1,7 @@
 //! Keys as text, one in each line.
 
 use crate::failure::{Failure, clean, note, refused, shown};
-use crate::input::whole;
+use crate::input::{Status, whole};
 use std::path::Path;
 use vintage::{HybridSecret, Identity, Secret};
 
@@ -10,7 +10,6 @@ const HYBRID_PUBLIC: &[u8] = b"age1pq";
 const SECRET: &[u8] = b"age-secret-key-";
 const HYBRID_SECRET: &[u8] = b"age-secret-key-pq-";
 const MOST_BYTES: usize = 16 * 1024 * 1024;
-const OTHERS_READ: u32 = 0o044;
 
 #[derive(Drop)]
 pub enum PublicKey {
@@ -98,7 +97,7 @@ pub fn recipients(path: &Path) -> Result<Vec<PublicKey>, Failure> {
 /// The keys of a file of secret ones. `None` is the standard input.
 pub fn identities(path: Option<&Path>) -> Result<Vec<Identity>, Failure> {
     let (text, file) = whole(path, MOST_BYTES)?;
-    if let (Some(path), Some(mode)) = (path, file.mode()) && mode & OTHERS_READ != 0 {
+    if let Some(path) = path && file.status().is_some_and(Status::others_read) {
         note(&format!("warning: others on this computer may read {}. `chmod 600` keeps them out", shown(path)));
     }
     lines(&text, path, identity)
