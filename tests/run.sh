@@ -17,7 +17,7 @@ done
 results=$(mktemp -d)
 trap 'rm -r "$results"' EXIT
 declare -A running
-for script in blocks vectors compare damage program passphrases outputs steps backup large; do
+for script in blocks lanes vectors compare damage workers program passphrases outputs steps backup large; do
   "${PYTHON:-python3}" -B "tests/$script.py" >"$results/$script" 2>&1 &
   running[$script]=$!
 done

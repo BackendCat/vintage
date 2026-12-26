@@ -34,16 +34,19 @@ tests/run.sh
 ```
 
 - `tests/blocks.py` holds the ciphers and key agreements against vectors of RFC 8439, Wycheproof, NIST and the HPKE drafts.
+- `tests/lanes.py` holds ChaCha20 and Poly1305 against a second implementation, at the lengths and block numbers where the code changes its way.
 - `tests/vectors.py` runs age's own test suite.
 - `tests/compare.py` encrypts with this program, age and rage, and decrypts with each other.
 - `tests/damage.py` changes, cuts and rearranges files.
+- `tests/workers.py` looks at what threads could spoil: order, errors in the middle, signals, and too few threads or too little memory.
 - `tests/program.py` runs the terminal program: calls, messages and keys.
 - `tests/passphrases.py` types passphrases at a terminal.
 - `tests/outputs.py` looks at files: what is written and what stays, also after a signal or with a closed descriptor.
 - `tests/steps.py` stops the program, or lets the system fail, at each single step of writing a file.
 - `tests/backup.py` runs the script for backups that the README shows, and cuts it behind each of its steps.
 - `tests/large.py` sends 1 GiB through little memory.
-- `tests/speed.py` measures against age and rage. It isn't part of `tests/run.sh`.
+- `tests/ordered.py OLD_PROGRAM` and `tests/differential.py OLD_DRIVER NEW_DRIVER` compare with an earlier build, and `tests/speed.py` measures against
+  age and rage. They aren't part of `tests/run.sh`.
 
 `tests/run.sh` runs them side by side. Each says how many checks it ran. `VINTAGE_SEED` repeats a run. Never put a real key or a real file into a test or an issue.
 
