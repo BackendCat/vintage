@@ -198,7 +198,7 @@ In a build with proofs, AnTT checks without axioms or gaps that:
 
 - **A round trip gives the content back,** in whatever parts it comes. With a passphrase, this needs only that `most_work` is at least the `work` it was made with. With a key, no earlier stanza (a header entry for a recipient) may open with it or stop the search because it fails the [share checks](docs/guarantees.md#the-premises-of-a-key). Hybrid keys also need ML-KEM to give both sides the same secret.
 - **Both sides get the same X25519 bytes.** That holds for ordinary and hybrid keys. Both sides still reject an all-zero result. Agreement says nothing about who else can find the secret.
-- **`decrypt` gives a content exactly if the file is valid and has this content.** [specs](specs/Lib.antt) says what valid means.
+- **`decrypt` returns the content exactly for files [valid](specs/Lib.antt) for those identities within header and work limits.**
 - **What comes out early is the beginning of the content,** even if a later check fails.
 - **Each randomly drawn secret has one purpose.** No key and nonce pair repeats if the system's random bytes never repeat.
 - **No input makes it panic,** short of too little memory.
