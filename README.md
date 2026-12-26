@@ -214,3 +214,5 @@ Did it find something, or miss something? [Tell us](https://github.com/BackendCa
 ## License
 
 MIT, see [LICENSE](LICENSE). Code by others is in [third_party](third_party/README.md) and names its source, with the notices in `licenses` beside it.
+
+AI agents (Claude and Codex) wrote the code, the proofs and the texts. [docs/guarantees.md](docs/guarantees.md) says what is proved, what is tested and what is trusted.
