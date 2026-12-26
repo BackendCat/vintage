@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 - 2026-12-26
+
+- Read passphrase-encrypted native identities with `-i` and `keygen -y`. Use vintage.sh for a hidden prompt. Old versions still read the data files.
+- Includes the temporary-file and shared library changes listed under 0.3.1.
+
 ## 0.3.1 - 2026-12-26
 
 - A file is written without a name until it is whole, if the file system can do that (ext4, XFS, Btrfs, tmpfs). After `kill -9` or a power cut no part of it

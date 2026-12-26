@@ -23,7 +23,8 @@ or is `-`, and OUTPUT is the standard output. Options stand before INPUT.
   -r, --recipient RECIPIENT   encrypt to this public key, `age1pq1...` or `age1...`. Can be
                               repeated
   -R, --recipients-file PATH  encrypt to the public keys in this file. Can be repeated
-  -i, --identity PATH         use the secret keys in this file. Can be repeated. With --encrypt, encrypt to them
+  -i, --identity PATH         use the secret keys in this file, optionally locked with a passphrase. Can be repeated.
+                              With --encrypt, encrypt to them
       --max-work-factor N     take passphrases that cost up to 2^N rounds of scrypt and 2^N KiB of memory. N is 20 if it isn't
                               said, which is 1 GiB, and 24 at most
       --version               print the version
@@ -55,7 +56,7 @@ ends with 0  it was done
 
 If a signal ended it, for instance because memory ran out, use nothing of what came";
 
-const USUAL_WORK: u8 = 20;
+pub const USUAL_WORK: u8 = 20;
 
 pub enum Request {
     Help,

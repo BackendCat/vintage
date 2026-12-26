@@ -1,6 +1,6 @@
 # What vintage promises
 
-The rows are about version 0.3.1. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
+The rows are about version 0.4.0. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
 proved functions and never panics. What it does with files, threads, screen and input is tested, not proved. Tests are in `tests/`, with their section
 behind the name.
 
@@ -198,9 +198,11 @@ About the program:
 - **Speed.** [One laptop](#speed) says little about another machine.
 - **A passphrase typed safely without `vintage.sh`.** The program refuses at a terminal that shows it. One `vintage.sh` runs at a terminal at a time, if the system
   has `ps` and `flock`. A `kill` for the script alone counts only once the line is typed.
-- **SSH keys, plugins, and files of keys that are encrypted.** Use age. Or `vintage.sh -d keys.age | vintage -d -i - FILE`.
+- **SSH keys and plugins.** Use age. A native identity file can have one layer of age passphrase encryption, binary or armored. The 16 MiB limit includes the wrapper. Each locked file prompts separately, in argument order. Decryption uses `--max-work-factor`. Encryption and `keygen -y` use the default limit of 20.
 - **Any other system than Linux on x86-64.**
 
 ## Rebuilding a release
 
 In a source checkout on Linux x86-64 with Bazelisk as bazel, Git, curl, zstd, GNU tar, gzip and a C toolchain, `tools/rebuild.sh vX.Y.Z` fetches the tag, checks the pinned Rattle compiler package, builds the program and compares the whole archive byte for byte with the download.
+
+Allow about half an hour and 9 GB free in `TMPDIR` for a rebuild. This estimate comes from one DKIM rebuild.

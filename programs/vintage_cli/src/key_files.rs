@@ -66,7 +66,7 @@ fn identity(text: &[u8]) -> Result<Identity, String> {
     }
     let text = String::from_utf8_lossy(text);
     Err(if text.starts_with("-----BEGIN AGE") || text.starts_with("age-encryption.org/") {
-        "this file of keys is encrypted. Decrypt it first: `vintage --decrypt` can write to a pipe, and `-i -` reads from one".to_string()
+        "only one layer of encryption is supported for a file of keys".to_string()
     } else if text.starts_with("-----BEGIN") {
         "this program doesn't read SSH keys, but age does".to_string()
     } else if text.starts_with("AGE-PLUGIN-") {
@@ -95,12 +95,30 @@ pub fn recipients(path: &Path) -> Result<Vec<PublicKey>, Failure> {
 }
 
 /// The keys of a file of secret ones. `None` is the standard input.
-pub fn identities(path: Option<&Path>) -> Result<Vec<Identity>, Failure> {
+pub fn identities(path: Option<&Path>, most_work: u8) -> Result<Vec<Identity>, Failure> {
     let (text, file) = whole(path, MOST_BYTES)?;
     if let Some(path) = path && file.status().is_some_and(Status::others_read) {
         note(&format!("warning: others on this computer may read {}. `chmod 600` keeps them out", shown(path)));
     }
-    lines(&text, path, identity)
+    let bytes = if text.starts_with(b"-----BEGIN AGE ENCRYPTED FILE-----") {
+        let (reader, decoded) = armor::Reader::new().push(&text).map_err(crate::of_armor)?;
+        reader.finish().map_err(crate::of_armor)?;
+        decoded
+    } else if text.starts_with(b"age-encryption.org/") {
+        text
+    } else {
+        return lines(&text, path, identity);
+    };
+    let name = path.map_or("the standard input".to_string(), shown);
+    let (header, _) = header::read(&bytes).map_err(|_| refused(format!("{name}: broken header on a file of keys")))?;
+    if !matches!(header.stanzas.as_slice(), [only] if crate::is_kind(only, b"scrypt")) {
+        return Err(refused(format!("{name}: a file of keys must be locked with a passphrase")));
+    }
+    // Do not use any key until the whole list, including its end, has been checked.
+    let secret = Identity::Passphrase(crate::asking::for_keys(&name)?);
+    let opened = vintage::decrypt(&bytes, &[secret], most_work)
+        .map_err(|why| refused(format!("{name}: {}", crate::in_words(why, true))))?;
+    lines(&opened, path, identity)
 }
 
 pub fn named(path: &Path) -> Option<&Path> {

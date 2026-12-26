@@ -19,6 +19,10 @@ pub fn passphrase() -> Result<Vec<u8>, Failure> {
     line(&mut terminal()?, "passphrase: ")
 }
 
+pub fn for_keys(name: &str) -> Result<Vec<u8>, Failure> {
+    line(&mut terminal()?, &format!("passphrase for keys in {name}: "))
+}
+
 /// For a new file. A typing error would lock it for good, so it is asked for twice.
 pub fn new_passphrase() -> Result<Vec<u8>, Failure> {
     let mut terminal = terminal()?;

@@ -35,10 +35,10 @@ You need Linux on an x86-64-v3 processor, which has AVX2: `grep avx2 /proc/cpuin
 
 <!-- script -->
 ```sh
-curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.3.1/vintage-0.3.1-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum -c vintage-0.3.1-linux-x86_64.tar.gz.sha256 &&
-  tar -xf vintage-0.3.1-linux-x86_64.tar.gz &&
-  cd vintage-0.3.1-linux-x86_64 &&
+curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.4.0/vintage-0.4.0-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c vintage-0.4.0-linux-x86_64.tar.gz.sha256 &&
+  tar -xf vintage-0.4.0-linux-x86_64.tar.gz &&
+  cd vintage-0.4.0-linux-x86_64 &&
   ./vintage keygen -o key.txt &&
   echo hello | ./vintage --encrypt -i key.txt -o notes.age
 ```
@@ -57,7 +57,7 @@ Now run both calls from the example.
 ```
 <!-- status 1 -->
 
-`sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path. Whether GitHub built the archive from this repository: `gh attestation verify vintage-0.3.1-linux-x86_64.tar.gz --repo BackendCat/vintage`, in the folder where you began.
+`sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path. Whether GitHub built the archive from this repository: `gh attestation verify vintage-0.4.0-linux-x86_64.tar.gz --repo BackendCat/vintage`, in the folder where you began.
 
 Or build and prove it:
 
@@ -89,6 +89,11 @@ Keep it a script: behind `if`, `set -e` does nothing. `make-backup` has to fail 
 | `vintage.sh -p -o FILE.age FILE` | Encrypts with a passphrase. [vintage.sh](programs/vintage_cli/vintage.sh) hides what you type. |
 | `vintage -d -i key.txt -o FILE FILE.age` | Decrypts. Without `-i`, `vintage.sh -d` asks for the passphrase. |
 | `vintage keygen -y key.txt` | Prints the public key. |
+
+If your key file has a passphrase, run `vintage.sh -d -i key.age backup.age`.
+The terminal asks for the passphrase. The program checks the whole key file in memory
+before it uses any key. The same works for `vintage.sh -e -i key.age` and `vintage.sh keygen -y key.age`.
+Use a separate public key file with `-R` for unattended backups.
 
 `-a` writes text for mail. `--help` has the rest. Options are those of age and age-keygen 1.4.0, without `-j` for plugins.
 
@@ -138,7 +143,7 @@ bazel_dep(name = "vintage")
 git_override(
     module_name = "vintage",
     remote = "https://github.com/BackendCat/vintage.git",
-    tag = "v0.3.1",
+    tag = "v0.4.0",
 )
 
 bazel_dep(name = "passhash")
@@ -190,7 +195,7 @@ What the terminal program does with files, threads and the screen is tested, not
 - **Passphrases** by others can cost 1 GiB of memory (2^20 rounds), and more with `--max-work-factor N`.
 - **Speed:** with four processors, bytes go about as fast as with age, for twice its processor time. With one, age is about one and a half times as fast. It reads text (`-a`) about five times as fast. [Measured](docs/guarantees.md#speed) on one busy laptop.
 - **Up to four threads** work on a file. `taskset -c 0 vintage ...` keeps it to one.
-- **No** SSH keys, plugins, or files of keys that are encrypted.
+- **No** SSH keys or plugins.
 - `kill -9` or a power cut leaves no part of a file where the file system knows files without a name, as ext4, XFS, Btrfs and tmpfs do. Elsewhere, such as on NFS, a hidden file `.vintage-...` with decrypted content or a key can stay beside the output. [What is left then](docs/guarantees.md#what-we-do-not-promise).
 - Nothing proves that times don't depend on secrets, or that memory is wiped.
 
