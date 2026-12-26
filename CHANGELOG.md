@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A file is written without a name until it is whole, if the file system can do that (ext4, XFS, Btrfs, tmpfs). After `kill -9` or a power cut no part of it
+  is left, which could hold decrypted content or a key. Up to 0.3.0 a hidden file `.vintage-...` could stay. [Two windows are left](docs/guarantees.md#what-we-do-not-promise):
+  file systems that can't do it, and the one step in which a whole file takes the place of an old one.
+- The new file is synced once more after it got its name.
+
 ## 0.3.0 - 2026-12-26
 
 The program is faster. Files, keys, options and statuses are the same as in 0.2.0, and all of its promises stay.

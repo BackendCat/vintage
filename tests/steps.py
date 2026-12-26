@@ -1,5 +1,8 @@
-"""What is there if the program is stopped, or the system fails, at any single step of writing a file. `strace` does both."""
+"""What is there if the program is stopped, or the system fails, at any single step of writing a file. `strace` does both. Each file is written in both
+ways: without a name until it is whole, and as on a file system that has no such files, under a hidden name."""
 
+import itertools
+import os
 import shutil
 import stat
 import sys
@@ -11,7 +14,7 @@ STRACE = shutil.which("strace")
 if STRACE is None:
     sys.exit("steps.py needs strace")
 # All that the program does to files. `unlinkat` and `unlink` come only after a failure.
-CALLS = "openat", "write", "fchown", "fchmod", "fsetxattr", "fremovexattr", "fsync", "rename", "renameat", "renameat2"
+CALLS = "openat", "write", "fchown", "fchmod", "fsetxattr", "fremovexattr", "fsync", "linkat", "rename", "renameat", "renameat2"
 OLD = b"what was there before\n"
 folder = WORK / "folder"
 folder.mkdir()
@@ -45,7 +48,26 @@ def traced(arguments, *options):
     return run(STRACE, "-qq", "-o", trace, *options, PROGRAM, *arguments)
 
 
-for name, (arguments, has_old, is_whole, is_private) in works.items():
+def refusal_of_unnamed(arguments):
+    """What lets `strace` say that the file system has no files without a name."""
+    output.unlink(missing_ok=True)
+    traced(arguments, "--trace=openat")
+    opened = trace.read_text().splitlines()
+    [at] = [at for at, line in enumerate(opened) if "O_TMPFILE" in line]
+    return [f"--inject=openat:error=EOPNOTSUPP:when={at + 1}"]
+
+
+def has_unnamed():
+    try:
+        os.close(os.open(folder, os.O_WRONLY | os.O_TMPFILE, 0o600))
+    except OSError as error:
+        print(f"files without a name are not tested here: {error}")
+        return False
+    return True
+
+
+for (work, (arguments, has_old, is_whole, is_private)), is_unnamed in itertools.product(works.items(), (True, False) if has_unnamed() else (False,)):
+    name = f"{work}, {'without a name' if is_unnamed else 'under a hidden name'}"
 
     def begin():
         for path in folder.iterdir():
@@ -60,25 +82,35 @@ for name, (arguments, has_old, is_whole, is_private) in works.items():
     def is_new_and_whole():
         return output.exists() and is_whole(output.read_bytes())
 
+    way = [] if is_unnamed else refusal_of_unnamed(arguments)
     begin()
-    status, _, _ = traced(arguments, f"--trace={','.join(CALLS)}")
+    status, _, _ = traced(arguments, f"--trace={','.join(CALLS)}", *way)
     check(f"{name}: undisturbed", (status, is_new_and_whole()), (0, True))
     done = [line.split("(")[0] for line in trace.read_text().splitlines()]
     steps = [(call, done[:at + 1].count(call)) for at, call in enumerate(done)]
-    order = [call[:6] for call in done if call == "fsync" or call.startswith("rename")]
-    check(f"{name}: the file is synced, named, and its folder synced", order, ["fsync", "rename", "fsync"])
+    order = [call[:6] for call in done if call in ("fsync", "linkat") or call.startswith("rename")]
+    names = ["linkat", "rename"][not is_unnamed:1 + (has_old or not is_unnamed)]
+    check(f"{name}: the file is synced, named, and then both are synced", order, ["fsync", *names, "fsync", "fsync"])
 
     for call, count in steps:
+        if call == "openat" and way:
+            # `strace` can disturb a call in one way only.
+            continue
         where = f"{name}, {call} number {count}"
         begin()
-        status, _, _ = traced(arguments, f"--trace={call}", f"--inject={call}:signal=KILL:when={count}")
+        status, _, _ = traced(arguments, f"--trace={call},openat", f"--inject={call}:signal=KILL:when={count}", *way)
         check(f"{where}: stopped", status, -9)
+        beside = [path.read_bytes() for path in folder.iterdir() if path != output]
+        if is_unnamed:
+            # A file that replaces another one has a hidden name for that one step.
+            is_between = has_old and call.startswith("rename")
+            check(f"{where}: stopped, and nothing is left over, or a whole file", (len(beside), all(map(is_whole, beside))), (int(is_between), True))
         check(f"{where}: stopped, and the output is whole or as before", is_unchanged() or is_new_and_whole())
         if is_private:
             check(f"{where}: stopped, and nobody else may read", [path.name for path in folder.iterdir() if stat.S_IMODE(path.stat().st_mode) != 0o600], [])
 
         begin()
-        status, _, error = traced(arguments, f"--trace={call}", f"--inject={call}:error=EIO:when={count}")
+        status, _, error = traced(arguments, f"--trace={call},openat", f"--inject={call}:error=EIO:when={count}", *way)
         is_there = status in (0, 4)
         check(f"{where}: failed with {status}: {error.strip()[-200:]}", is_new_and_whole() if is_there else is_unchanged())
         check(f"{where}: failed, and the status is 0, 1 or 4", status in (0, 1, 4))
@@ -86,11 +118,11 @@ for name, (arguments, has_old, is_whole, is_private) in works.items():
 
     begin()
     last_sync = done.count("fsync")
-    status, _, error = traced(arguments, "--trace=fsync", f"--inject=fsync:error=EIO:when={last_sync}")
+    status, _, error = traced(arguments, "--trace=fsync,openat", f"--inject=fsync:error=EIO:when={last_sync}", *way)
     check(f"{name}: the folder can't be synced", (status, "may not survive a power cut" in error, is_new_and_whole()), (4, True, True))
-    if not has_old:
+    if not has_old and not is_unnamed:
         begin()
-        status, _, error = traced(arguments, "--trace=renameat2", "--inject=renameat2:error=EINVAL:when=1")
+        status, _, error = traced(arguments, "--trace=renameat2,openat", "--inject=renameat2:error=EINVAL:when=1", *way)
         if arguments[0] == "keygen":
             found = status, "take another folder for keys" in error, is_unchanged()
         else:

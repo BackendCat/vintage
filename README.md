@@ -178,7 +178,7 @@ What the terminal program does with files, threads and the screen is tested, not
 - **Speed:** with four processors, bytes go about as fast as with age, for twice its processor time. With one, age is about one and a half times as fast. It reads text (`-a`) about five times as fast. [Measured](docs/guarantees.md#speed) on one busy laptop.
 - **Up to four threads** work on a file. `taskset -c 0 vintage ...` keeps it to one.
 - **No** SSH keys, plugins, or files of keys that are encrypted.
-- `kill -9` or a power cut can leave a hidden file `.vintage-...` with decrypted content or a key beside the output.
+- `kill -9` or a power cut leaves no part of a file where the file system knows files without a name, as ext4, XFS, Btrfs and tmpfs do. Elsewhere, such as on NFS, a hidden file `.vintage-...` with decrypted content or a key can stay beside the output. [What is left then](docs/guarantees.md#what-we-do-not-promise).
 - Nothing proves that times don't depend on secrets, or that memory is wiped.
 
 ## Documentation
