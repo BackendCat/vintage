@@ -5,7 +5,7 @@ package(default_visibility = ["//visibility:public"])
 rattle_library(
     name = "aead",
     deps = [
-        "//sealing/chacha20",
+        "@passhash//sealing/chacha20",
         "//sealing/poly1305",
         "@rattle//library/std",
     ],
