@@ -1,10 +1,11 @@
--- That the owner of a key comes to the sender's secret, if both of its parts agree.
+-- That the owner of a key comes to the sender's secret, if ML-KEM agrees.
 
 from Rattle.fips203.specs.Fips203 use Decaps_internal, Encaps_KeyCheck, Encaps_internal, ML_KEM_768
 from Rattle.hybrid.specs use
-    CanReceive, CanSend, CurveAgrees, LatticeAgrees, combined, curve_secret, expanded, lattice_keys, public_key, sent,
+    CanReceive, CanSend, LatticeAgrees, combined, curve_secret, expanded, lattice_keys, public_key, sent,
     shared_by_owner, shared_by_sender
 from Rattle.hybrid.specs.Lemmas.Generated use keygen-dk-accepted, keygen-ek-checked
+from Rattle.laws.specs.Lemmas.Agreement use x25519_agreement
 from Rattle.mlkem.specs use dk_accepted
 from std.Bool use true
 from Rattle.hybrid.specs.Lemmas.Lengths use length-lattice_public, length-to_lattice
@@ -41,27 +42,29 @@ parts_of_sent public message own =
     halves 1088 (Encaps_internal ML_KEM_768 (take 1184 public) message).1 (rfc.x25519 own rfc.basepoint)
       (length-to_lattice (take 1184 public) message)
 
-pub both_agree : (seed message own : List ℕ) → LatticeAgrees seed message → CurveAgrees seed own
+-- The same equality transfers the sender's nonzero check to the owner.
+curve_share : (seed message own : List ℕ) →
+    rfc.x25519 own (drop 1184 (public_key seed)) ≡ rfc.x25519 (curve_secret seed) (drop 1088 (sent (public_key seed) message own))
+curve_share seed message own =
+    let secret = curve_secret seed in
+    ap (rfc.x25519 own) (parts_of_public seed).1 ∙ x25519_agreement own secret
+    ∙ ap (rfc.x25519 secret) (sym (parts_of_sent (public_key seed) message own).1)
+
+pub both_agree : (seed message own : List ℕ) → LatticeAgrees seed message
     → shared_by_sender (public_key seed) message own ≡ shared_by_owner seed (sent (public_key seed) message own)
-both_agree seed message own lattice curve =
+both_agree seed message own lattice =
     let public = parts_of_public seed in
     let text = parts_of_sent (public_key seed) message own in
-    let secret = curve_secret seed in
-    let share = rfc.x25519 own rfc.basepoint in
     let to_lattice : take 1088 (sent (public_key seed) message own) ≡ (Encaps_internal ML_KEM_768 (lattice_keys seed).0 message).1 =
       text.0 ∙ ap (λ k. (Encaps_internal ML_KEM_768 k message).1) public.0 in
     let from_lattice : (Encaps_internal ML_KEM_768 (take 1184 (public_key seed)) message).0
           ≡ Decaps_internal ML_KEM_768 (lattice_keys seed).1 (take 1088 (sent (public_key seed) message own)) =
       ap (λ k. (Encaps_internal ML_KEM_768 k message).0) public.0 ∙ sym lattice
       ∙ ap (λ c. Decaps_internal ML_KEM_768 (lattice_keys seed).1 c) (sym to_lattice) in
-    let from_curve : rfc.x25519 own (drop 1184 (public_key seed)) ≡ rfc.x25519 secret (drop 1088 (sent (public_key seed) message own)) =
-      ap (rfc.x25519 own) public.1 ∙ curve ∙ ap (rfc.x25519 secret) (sym text.1) in
+    let from_curve = curve_share seed message own in
     λ i. combined (from_lattice i) (from_curve i) (sym text.1 i) (public.1 i)
 
-pub can_receive : (seed message own : List ℕ) → CurveAgrees seed own → CanSend (public_key seed) own
+pub can_receive : (seed message own : List ℕ) → CanSend (public_key seed) own
     → CanReceive seed (sent (public_key seed) message own)
-can_receive seed message own curve can_send =
-    let public = parts_of_public seed in
-    let text = parts_of_sent (public_key seed) message own in
-    (generated_accepted seed,
-     λ zero. can_send.1 (ap (rfc.x25519 own) public.1 ∙ curve ∙ ap (rfc.x25519 (curve_secret seed)) (sym text.1) ∙ zero))
+can_receive seed message own can_send =
+    (generated_accepted seed, λ zero. can_send.1 (curve_share seed message own ∙ zero))

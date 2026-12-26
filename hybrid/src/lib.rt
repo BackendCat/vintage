@@ -59,8 +59,8 @@ impl Secret {
         self.public
     }
 
-    /// The secret that the sender has too, if they made `sent` for this key. For any other `sent` it is one that nobody
-    /// has. `None` if every owner of a key would get the same.
+    /// For a message sent to this key the X25519 bytes agree. The combined secret agrees if ML-KEM also agrees.
+    /// Return `None` if the secret key fails its check or the X25519 result is all zero.
     pub fn receive(&self, sent: &[u8; SENT]) -> Option<[u8; 32]>
         ensures { specs.Receives self.now.seed sent.now result }
     {
@@ -77,7 +77,7 @@ impl Secret {
 }
 
 /// What to send to the owner of the key, and the secret for both. `message` and `own` are drawn for this one use.
-/// `None` if this is no proper public key.
+/// `None` if the ML-KEM public key fails its check or the X25519 result is all zero.
 pub fn send(public: &[u8; PUBLIC], message: &[u8; 32], own: &[u8; 32]) -> Option<([u8; SENT], [u8; 32])>
     ensures { specs.Sends public.now message.now own.now result }
 {

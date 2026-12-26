@@ -60,29 +60,24 @@ shared_by_owner seed sent =
     combined (Decaps_internal ML_KEM_768 (lattice_keys seed).1 (take 1088 sent)) (rfc.x25519 (curve_secret seed) (drop 1088 sent))
       (drop 1088 sent) (rfc.x25519 (curve_secret seed) rfc.basepoint)
 
--- FIPS 203, section 7.2, checks the public key, and with some points of the curve every secret is the same.
+-- FIPS 203, section 7.2, checks the public key. The X25519 results agree by curve/laws.
+-- They can both be zero, so the sender and owner check for zero.
 abbrev pub CanSend : (public own : List ℕ) → Type 0
 CanSend public own =
     (Encaps_KeyCheck ML_KEM_768 (take 1184 public) ≡ true) × (rfc.x25519 own (drop 1184 public) ≢ replicate 32 0)
 
--- FIPS 203, section 7.3, checks the secret key. A wrong text for ML-KEM is no error: it gives a secret that nobody else has.
+-- FIPS 203, section 7.3, checks the secret key. ML-KEM can return a different secret without an error.
 abbrev pub CanReceive : (seed sent : List ℕ) → Type 0
 CanReceive seed sent =
     (dk_accepted ML_KEM_768 (lattice_keys seed).1 ≡ true) × (rfc.x25519 (curve_secret seed) (drop 1088 sent) ≢ replicate 32 0)
 
 -- What the round trip needs of ML-KEM: the owner gets the secret that the sender has. FIPS 203, table 1, gives the odds
--- that they don't as 1 in 2 ^ 164.8. The key checks are proved separately in Lemmas.Generated.
+-- that they don't as 1 in 2 ^ 164.8. The key checks are proved separately in Lemmas.Agreement.
 abbrev pub LatticeAgrees : (seed message : List ℕ) → Type 0
 LatticeAgrees seed message =
     let keys = lattice_keys seed in
     let encapsulated = Encaps_internal ML_KEM_768 keys.0 message in
     Decaps_internal ML_KEM_768 keys.1 encapsulated.1 ≡ encapsulated.0
-
--- And of the curve.
-abbrev pub CurveAgrees : (seed own : List ℕ) → Type 0
-CurveAgrees seed own =
-    let secret = curve_secret seed in
-    rfc.x25519 own (rfc.x25519 secret rfc.basepoint) ≡ rfc.x25519 secret (rfc.x25519 own rfc.basepoint)
 
 abbrev pub Sends : (public message own : List ℕ) → Option (List ℕ × List ℕ) → Type 0
 Sends public message own none = CanSend public own → ⊥

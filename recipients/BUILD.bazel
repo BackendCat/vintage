@@ -10,6 +10,7 @@ rattle_library(
         "//third_party/rattle-mlkem/fips203",
         "//sealing/aead",
         "@passhash//hashing/kdf",
+        "@ratchet//curve/laws",
         "@ratchet//curve/third_party/rattle-x25519/rfc7748",
         "@ratchet//curve/third_party/rattle-x25519/x25519",
         "@ratchet//matrix_encoding",

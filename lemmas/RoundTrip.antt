@@ -5,7 +5,7 @@ from Rattle.aead.specs.Lemmas.Opening use length-seal
 from Rattle.header.specs use AreBytes, IsHeader, whole
 from Rattle.header.specs.Lemmas.One use one_header
 from Rattle.header.types use Header, Stanza
-from Rattle.hybrid.specs use CanSend, CurveAgrees, LatticeAgrees, sent, shared_by_sender
+from Rattle.hybrid.specs use CanSend, LatticeAgrees, sent, shared_by_sender
 use Rattle.hybrid.specs as hybrid
 from Rattle.hybrid.types use Secret as HybridSecret
 from Rattle.payload.specs use cut, sealed
@@ -103,34 +103,32 @@ free most (key ∷ keys) (own ∷ drawn) file_key (stanza ∷ stanzas) are =
 
 found : (i : ℕ) (keys drawn : List (List ℕ)) (file_key : List ℕ) (stanzas : List Stanza) (it : Secret) (own : List ℕ) → length file_key ≡ 16
     → AreForKeys keys drawn file_key stanzas → get_elem? keys i ≡ some (public_key it.secret) → get_elem? drawn i ≡ some own
-    → rfc.x25519 own (public_key it.secret) ≡ rfc.x25519 it.secret (public_key own)
     → OpensNone (X25519 it) (take i stanzas) → IsKeyOf (X25519 it) stanzas file_key
-found i [] drawn file_key _ it own _ _ mine _ _ _ = absurd (cc only mine)
-found i (_ ∷ _) [] file_key _ it own _ are _ _ _ _ = absurd are
-found i (_ ∷ _) (_ ∷ _) file_key [] it own _ are _ _ _ _ = absurd are
-found zero (key ∷ keys) (other ∷ drawn) file_key (stanza ∷ stanzas) it own sixteen are mine for_me agree _ =
+found i [] drawn file_key _ it own _ _ mine _ _ = absurd (cc only mine)
+found i (_ ∷ _) [] file_key _ it own _ are _ _ _ = absurd are
+found i (_ ∷ _) (_ ∷ _) file_key [] it own _ are _ _ _ = absurd are
+found zero (key ∷ keys) (other ∷ drawn) file_key (stanza ∷ stanzas) it own sixteen are mine for_me _ =
     let public : key ≡ public_key it.secret = cc only mine in
     let secret : other ≡ own = cc only for_me in
     let is : stanza ≡ for_key (public_key it.secret) own file_key = are.1 ∙ (λ i. for_key (public i) (secret i) file_key) in
     let strong = subst (λ o. rfc.x25519 o (public_key it.secret) ≢ replicate 32 0) secret
       (subst (λ k. rfc.x25519 other k ≢ replicate 32 0) public are.0) in
-    inl (subst (λ s. OpensWithSecret it.secret s file_key) (sym is) (key_opens it.secret own file_key sixteen agree strong))
-found (suc i) (_ ∷ keys) (_ ∷ drawn) file_key (stanza ∷ stanzas) it own sixteen are mine for_me agree before =
-    inr ((before.0, before.1, tt), found i keys drawn file_key stanzas it own sixteen are.2 mine for_me agree before.2)
+    inl (subst (λ s. OpensWithSecret it.secret s file_key) (sym is) (key_opens it.secret own file_key sixteen strong))
+found (suc i) (_ ∷ keys) (_ ∷ drawn) file_key (stanza ∷ stanzas) it own sixteen are mine for_me before =
+    inr ((before.0, before.1, tt), found i keys drawn file_key stanzas it own sixteen are.2 mine for_me before.2)
 
 pub with_key : (keys : List (List ℕ)) (drawn : List (List ℕ)) (content file : List ℕ) (most : ℕ)
     → length content < 2 ^ 104 → (is : IsEncrypted (root.X25519 keys) drawn content file)
     → (i : ℕ) (it : Secret) (own : List ℕ) → get_elem? keys i ≡ some (public_key it.secret) → get_elem? is.1 i ≡ some own
-    → (both_agree : rfc.x25519 own (public_key it.secret) ≡ rfc.x25519 it.secret (public_key own))
     → (none_before : OpensNone (X25519 it) (take i is.2.stanzas))
     → IsReadable [ X25519 it ] most file content
-with_key keys drawn content file most short is i it own mine drawn_for_me both_agree none_before =
+with_key keys drawn content file most short is i it own mine drawn_for_me none_before =
     let file_key = take 16 is.0 in
     let stanzas = is.2.stanzas in
     let sixteen : length file_key ≡ 16 = length-take_of_le 16 is.0 (omega only is.4) in
     opens (root.X25519 keys) drawn content file [ X25519 it ] most short is
       (allowed (length stanzas) keys is.1 file_key stanzas sixteen is.7) (free most keys is.1 file_key stanzas is.7)
-      (inl (found i keys is.1 file_key stanzas it own sixteen is.7 mine drawn_for_me both_agree none_before))
+      (inl (found i keys is.1 file_key stanzas it own sixteen is.7 mine drawn_for_me none_before))
 
 -- ---- A key for MLKEM768-X25519
 
@@ -165,14 +163,14 @@ found_hybrid : (i : ℕ) (keys messages own : List (List ℕ)) (file_key : List 
     (it : HybridSecret) (message secret : List ℕ) → length file_key ≡ 16
     → AreForHybridKeys keys messages own file_key stanzas → get_elem? keys i ≡ some (hybrid.public_key it.seed)
     → get_elem? messages i ≡ some message → get_elem? own i ≡ some secret
-    → LatticeAgrees it.seed message → CurveAgrees it.seed secret
+    → LatticeAgrees it.seed message
     → OpensNone (Hybrid it) (take i stanzas) → IsKeyOf (Hybrid it) stanzas file_key
-found_hybrid i [] messages own file_key _ it _ _ _ _ mine _ _ _ _ _ = absurd (cc only mine)
-found_hybrid i (_ ∷ _) [] own file_key _ it _ _ _ are _ _ _ _ _ _ = absurd are
-found_hybrid i (_ ∷ _) (_ ∷ _) [] file_key _ it _ _ _ are _ _ _ _ _ _ = absurd are
-found_hybrid i (_ ∷ _) (_ ∷ _) (_ ∷ _) file_key [] it _ _ _ are _ _ _ _ _ _ = absurd are
+found_hybrid i [] messages own file_key _ it _ _ _ _ mine _ _ _ _ = absurd (cc only mine)
+found_hybrid i (_ ∷ _) [] own file_key _ it _ _ _ are _ _ _ _ _ = absurd are
+found_hybrid i (_ ∷ _) (_ ∷ _) [] file_key _ it _ _ _ are _ _ _ _ _ = absurd are
+found_hybrid i (_ ∷ _) (_ ∷ _) (_ ∷ _) file_key [] it _ _ _ are _ _ _ _ _ = absurd are
 found_hybrid zero (key ∷ keys) (first ∷ messages) (other ∷ own) file_key (stanza ∷ stanzas) it message secret sixteen are mine
-      for_me for_me_too lattice curve _ =
+      for_me for_me_too lattice _ =
     let public = hybrid.public_key it.seed in
     let same_key : key ≡ public = cc only mine in
     let same_message : first ≡ message = cc only for_me in
@@ -181,21 +179,20 @@ found_hybrid zero (key ∷ keys) (first ∷ messages) (other ∷ own) file_key (
       are.1 ∙ (λ i. for_hybrid (same_key i) (same_message i) (same_secret i) file_key) in
     let can_send = subst (CanSend public) same_secret (subst (λ k. CanSend k other) same_key are.0) in
     inl (subst (λ s. OpensWithHybrid it.seed s file_key) (sym is)
-      (hybrid_opens it.seed message secret file_key sixteen lattice curve can_send))
+      (hybrid_opens it.seed message secret file_key sixteen lattice can_send))
 found_hybrid (suc i) (_ ∷ keys) (_ ∷ messages) (_ ∷ own) file_key (stanza ∷ stanzas) it message secret sixteen are mine
-      for_me for_me_too lattice curve before =
+      for_me for_me_too lattice before =
     inr ((before.0, before.1, tt),
-      found_hybrid i keys messages own file_key stanzas it message secret sixteen are.2 mine for_me for_me_too lattice curve before.2)
+      found_hybrid i keys messages own file_key stanzas it message secret sixteen are.2 mine for_me for_me_too lattice before.2)
 
 pub with_hybrid_key : (keys : List (List ℕ)) (drawn : List (List ℕ)) (content file : List ℕ) (most : ℕ)
     → length content < 2 ^ 104 → (is : IsEncrypted (root.Hybrid keys) drawn content file)
     → (i : ℕ) (it : HybridSecret) (message own : List ℕ) → get_elem? keys i ≡ some (hybrid.public_key it.seed)
     → get_elem? (take (length keys) is.1) i ≡ some message → get_elem? (drop (length keys) is.1) i ≡ some own
     → (lattice_agrees : LatticeAgrees it.seed message)
-    → (curve_agrees : CurveAgrees it.seed own)
     → (none_before : OpensNone (Hybrid it) (take i is.2.stanzas))
     → IsReadable [ Hybrid it ] most file content
-with_hybrid_key keys drawn content file most short is i it message own mine for_me for_me_too lattice_agrees curve_agrees none_before =
+with_hybrid_key keys drawn content file most short is i it message own mine for_me for_me_too lattice_agrees none_before =
     let file_key = take 16 is.0 in
     let stanzas = is.2.stanzas in
     let messages = take (length keys) is.1 in
@@ -205,4 +202,4 @@ with_hybrid_key keys drawn content file most short is i it message own mine for_
       (allowed_hybrid (length stanzas) keys messages owns file_key stanzas sixteen is.7)
       (free_hybrid most keys messages owns file_key stanzas is.7)
       (inl (found_hybrid i keys messages owns file_key stanzas it message own sixteen is.7 mine for_me for_me_too
-        lattice_agrees curve_agrees none_before))
+        lattice_agrees none_before))

@@ -28,7 +28,7 @@ The tests run a build without proofs. They need Rattle's library, compiled once,
 ```sh
 (cd .cache/upstream/rattle && bazel build --output_groups=code //library/{core,os,access,heap,global,alloc,std})
 git clone --branch v0.2.0 https://github.com/BackendCat/passhash.git .cache/passhash
-git clone --branch v0.2.0 https://github.com/BackendCat/ratchet.git .cache/ratchet
+git clone --branch v0.3.0 https://github.com/BackendCat/ratchet.git .cache/ratchet
 tests/fetch.sh                    # age, rage and published vectors, each with its hash, into .cache/tools
 tests/run.sh
 ```
