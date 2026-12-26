@@ -96,7 +96,7 @@ It can still contain plaintext. The final `mv` does not ensure the rename surviv
 | Call | |
 |---|---|
 | `vintage --encrypt -r age1pq1... -o FILE.age FILE` | Encrypts to a public key. `-R PATH` takes a file of them, and both can be repeated. |
-| `vintage.sh -p -o FILE.age FILE` | Encrypts with a passphrase. [vintage.sh](programs/vintage_cli/vintage.sh) hides what you type. |
+| `vintage.sh -p -o FILE.age FILE` | Encrypts with a passphrase. [vintage.sh](programs/vintage_cli/vintage.sh) hides what you type. You need the same passphrase to recover the file. There is no spare key. |
 | `vintage -d -i key.txt -o FILE FILE.age` | Decrypts. Without `-i`, `vintage.sh -d` asks for the passphrase. |
 | `vintage keygen -y key.txt` | Prints the public key. |
 
