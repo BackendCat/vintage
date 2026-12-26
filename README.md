@@ -150,7 +150,7 @@ Then put `"@vintage//:vintage"` in your `deps`.
 
 In a build with proofs, AnTT checks without axioms or gaps that:
 
-- **A round trip gives the content back,** in whatever parts it comes. With a passphrase, this needs only that `most_work` is at least the `work` it was made with. With a key, no earlier stanza may open with it. Hybrid keys also need ML-KEM to give both sides the same secret.
+- **A round trip gives the content back,** in whatever parts it comes. With a passphrase, this needs only that `most_work` is at least the `work` it was made with. With a key, no earlier stanza may open with it or stop the search with a weak share. Hybrid keys also need ML-KEM to give both sides the same secret.
 - **Both sides get the same X25519 bytes.** The unreleased version proves this for ordinary and hybrid keys. Both sides still reject an all-zero result. Agreement says nothing about who else can find the secret.
 - **`decrypt` gives a content exactly if the file is valid and has this content.** [specs](specs/Lib.antt) says what valid means.
 - **What comes out early is the beginning of the content,** also of a bad file.

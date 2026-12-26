@@ -26,7 +26,7 @@ pub enum CannotEncrypt {
     NoRandomness,
     /// Nobody could open the file.
     NobodyToOpenIt,
-    /// What stands at this place of the list is no public key, or one with which every secret is the same.
+    /// For this recipient the ML-KEM public key failed its check or X25519 gave all zero bytes.
     WeakKey(usize),
     /// There are more than `MOST_RECIPIENTS`, or the header would be longer than `LONGEST_HEADER`.
     TooMany,

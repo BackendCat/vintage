@@ -17,7 +17,7 @@ pub enum Refused {
     LongHeader,
     /// None of the identities opens it: the file is for somebody else, or the passphrase is wrong.
     NotForUs,
-    /// It holds a share that would make the secret the same for everyone.
+    /// A share failed its checks, for example because X25519 gave all zero bytes.
     WeakShare,
     /// The passphrase takes 2 to the power of this many rounds, which is more than was allowed.
     TooCostly(u8),

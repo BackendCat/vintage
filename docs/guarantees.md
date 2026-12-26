@@ -14,7 +14,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | Promise | Held by | Where |
 |---|---|---|
 | What is encrypted with a passphrase opens with it, byte for byte, at every length below 2^104 bytes, if `most_work` is at least the `work` | proof | `with_passphrase` in `lemmas/RoundTrip.antt` |
-| What is encrypted to a key opens with its secret key if no earlier stanza opens too. Hybrid keys also need ML-KEM agreement | proof with [these premises](#the-premises-of-a-key), tests | `with_key`, `with_hybrid_key`, `compare.py` |
+| What is encrypted to a key opens with its secret key if no earlier stanza opens or stops the search with a weak share. Hybrid keys also need ML-KEM agreement | proof with [these premises](#the-premises-of-a-key), tests | `with_key`, `with_hybrid_key`, `compare.py` |
 | It makes no difference in which parts a file or a content comes | proof | `Sealer::push`, `Opener::push`, `finish`; `compare.py: in_parts` |
 | A file that is valid within the limits is taken: `decrypt` gives a content exactly if the file is valid and has this content | proof | `decrypt` (`IsReadable` in `specs/Lib.antt`) |
 | age 1.4.0 and rage 0.13.0 read what this program writes, and the other way round, as bytes and as text, for both kinds of keys | tests at 63 sizes, 25 of them by chance; a passphrase at one size and only with age | `compare.py` |
@@ -92,7 +92,9 @@ opens up to 20. For a key, the theorems name what they need as arguments:
 
 - **For hybrid keys only, ML-KEM-768 decapsulation returns the sender's secret** (`LatticeAgrees`).
   [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203), table 1, gives the failure probability as 2^-164.8.
-- **No stanza in front of yours opens with your key** (`none_before`). If a key was given twice, take the first of its stanzas.
+- **The reader reaches your stanza** (`none_before`). No earlier stanza may open with your key or fail the share checks.
+  [OpensNone](../recipients/specs/Lib.antt) includes `IsNotWeak` for X25519 and `IsReceivable` for hybrid keys.
+  If a key was given twice, take the first of its stanzas.
 
 Without them the theorems say nothing. What `decrypt` gives is the content of a valid file all the same.
 

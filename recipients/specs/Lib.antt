@@ -60,7 +60,7 @@ OpensWithSecret secret stanza file_key =
     × (rfc.x25519 secret share ≢ replicate 32 0)
     × (stanza.body ≡ wrapped (key_from_shared (rfc.x25519 secret share) share (public_key secret)) file_key)
 
--- A share that makes the secret zero for everyone ends the reading, also in a stanza for somebody else.
+-- An all-zero X25519 result stops the search, even at a stanza for somebody else.
 abbrev pub IsNotWeak : (secret : List ℕ) → Stanza → Type 0
 IsNotWeak secret stanza = (share : List ℕ) → IsShare stanza share → rfc.x25519 secret share ≢ replicate 32 0
 

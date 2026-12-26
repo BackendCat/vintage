@@ -31,7 +31,7 @@ pub enum Unwrapped {
     Key([u8; 16]),
     /// Nothing here is for this identity, or it was changed.
     NotOurs,
-    /// Somebody made the stanza so that its secret is the same for everyone.
+    /// A share failed its checks, for example because X25519 gave all zero bytes.
     Weak,
 }
 
