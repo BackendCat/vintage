@@ -91,19 +91,19 @@ fn open_by_parts<'a>(
 }
 ```
 
-`encrypt` and `decrypt` take a file as a whole, `Sealer` and `Opener` in parts. A program that neither says `finish` nor `abandon` doesn't compile. Save what `finish` returns too. A crash can leave secrets in a core file, so call `prctl_set_dumpable(4, 0)` first.
+`encrypt` and `decrypt` take a file as a whole, `Sealer` and `Opener` in parts, also [on several threads](docs/guarantees.md#pieces-on-several-threads). A program that neither says `finish` nor `abandon` doesn't compile. Save what `finish` returns too. A crash can leave secrets in a core file, so call `prctl_set_dumpable(4, 0)` first.
 
 ## Install
 
-You need x86-64-v3 Linux with AVX2 enabled.
+You need Linux on an x86-64-v3 processor, which has AVX2: `grep avx2 /proc/cpuinfo` shows it. On any other, each call stops with `Illegal instruction`.
 
 ```sh
-curl -LO https://github.com/BackendCat/vintage/releases/download/v0.2.0/vintage-0.2.0-linux-x86_64.tar.gz
-curl -LO https://github.com/BackendCat/vintage/releases/download/v0.2.0/vintage-0.2.0-linux-x86_64.tar.gz.sha256
-sha256sum -c vintage-0.2.0-linux-x86_64.tar.gz.sha256 && tar -xf vintage-0.2.0-linux-x86_64.tar.gz
+curl -LO https://github.com/BackendCat/vintage/releases/download/v0.3.0/vintage-0.3.0-linux-x86_64.tar.gz
+curl -LO https://github.com/BackendCat/vintage/releases/download/v0.3.0/vintage-0.3.0-linux-x86_64.tar.gz.sha256
+sha256sum -c vintage-0.3.0-linux-x86_64.tar.gz.sha256 && tar -xf vintage-0.3.0-linux-x86_64.tar.gz
 ```
 
-Whether GitHub built it from this repository: `gh attestation verify vintage-0.2.0-linux-x86_64.tar.gz --repo BackendCat/vintage`.
+Whether GitHub built it from this repository: `gh attestation verify vintage-0.3.0-linux-x86_64.tar.gz --repo BackendCat/vintage`.
 
 Or build and prove it:
 
@@ -117,7 +117,7 @@ bazel_dep(name = "vintage")
 git_override(
     module_name = "vintage",
     remote = "https://github.com/BackendCat/vintage.git",
-    tag = "v0.2.0",
+    tag = "v0.3.0",
 )
 
 bazel_dep(name = "passhash")
@@ -154,14 +154,15 @@ In a build with proofs, AnTT checks without axioms or gaps that:
 - **Each secret that is drawn goes to one place,** so no key meets a nonce twice while the system's random bytes don't repeat.
 - **No input makes it panic,** short of too little memory.
 
-What the terminal program does with files and the screen is tested, not proved. [Each promise and what holds it](docs/guarantees.md).
+What the terminal program does with files, threads and the screen is tested, not proved. [Each promise and what holds it](docs/guarantees.md).
 
 ## Limits
 
 - **At most 1024 recipients** for a file, since age reads no more.
 - **Stricter than age.** A few files that break the format open only there.
 - **Passphrases** by others can cost 1 GiB of memory (2^20 rounds), and more with `--max-work-factor N`.
-- The source build uses up to three workers for large binary files. It reads armored text on one thread.
+- **Speed:** with four processors, bytes go about as fast as with age, for twice its processor time. With one, age takes two thirds of the time. Reading text (`-a`) takes six times as long as with age. [Measured](docs/guarantees.md#speed) on one laptop.
+- **Up to four threads** work on a file. `taskset -c 0 vintage ...` keeps it to one.
 - **No** SSH keys, plugins, or files of keys that are encrypted.
 - `kill -9` or a power cut can leave a hidden file `.vintage-...` with decrypted content or a key beside the output.
 - Nothing proves that times don't depend on secrets, or that memory is wiped.

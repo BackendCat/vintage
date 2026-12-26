@@ -1,7 +1,7 @@
 # What vintage promises
 
-The rows describe this source tree. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
-proved functions and never panics. What it does with files, screen and input is tested, not proved. Tests are in `tests/`, with their section
+The rows are about version 0.3.0. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
+proved functions and never panics. What it does with files, threads, screen and input is tested, not proved. Tests are in `tests/`, with their section
 behind the name.
 
 The proofs say that a file which is taken is right by its tags. They don't say that nobody could forge one, or read it: that is
@@ -20,21 +20,6 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | age 1.4.0 and rage 0.13.0 read what this program writes, and the other way round, as bytes and as text, for both kinds of keys | tests at 63 sizes, 25 of them by chance; a passphrase at one size and only with age | `compare.py` |
 | All 147 vectors of age's test suite end as they have to | tests | `vectors.py` |
 
-**Working on pieces in parallel**
-
-The regular streaming interface uses `push` and `finish`. To use workers, give `Sealer::prepare` at most 65536 bytes per call.
-Seal each returned piece and write the results in order before writing the tail from `finish`.
-
-For binary input, `Opener::into_pieces` hands off to a `PieceReader` once the header and nonce are in.
-Give `PieceReader::prepare` at most 65536 bytes per call. Run `checked` on every job it returns.
-Wait for results in input order. On any failure, discard later results and abandon the reader.
-Never release a result before all earlier checks have succeeded. `last_piece` checks the tail alone.
-A successful tail says nothing about a skipped check.
-
-The proof of each step is in [Deferred.antt](../payload/lemmas/Deferred.antt).
-The command line program may read ahead. Its queue order, output on error and progress on paused pipes are
-tested in [ordered.py](../tests/ordered.py) against a saved program. The scheduler has no formal proof.
-
 **Notice what is wrong**
 
 | Promise | Held by | Where |
@@ -45,6 +30,15 @@ tested in [ordered.py](../tests/ordered.py) against a saved program. The schedul
 | A program that uses the library can't forget the end: a `Sealer` or an `Opener` that is neither finished nor abandoned doesn't compile | the compiler; tests | `tests/forgets`, `run.sh` |
 | A wrong letter in a key is noticed | proof that only what `text` writes is read; how surely, the checksum says: up to 4 wrong letters in a key of the old kind always, more, or any in the long new keys, all but once in a billion | `keys::read`, `read_secret` |
 | The message tells apart: damaged, cut, extended, not for these keys, a passphrase that is wrong, or something this program doesn't have. Where two look the same, it names both | tests for the main ones; no proof covers the reasons | `damage.py`, `program.py` |
+
+**Work on several pieces at once**
+
+| Promise | Held by | Where |
+|---|---|---|
+| The program gives the pieces out in their order, each only after it and all before it were checked. The first one that is damaged ends it, and nothing behind that comes out | proof for each piece (`checked`, `last_piece`, [Deferred.antt](../payload/lemmas/Deferred.antt)); tests for the order | `workers.py`, `damage.py` |
+| If the system gives fewer threads than asked for, or none, all is the same but slower. There are at most four, and one if there is one processor | tests | `workers.py`, Fewer threads |
+| While the input waits, all pieces that are whole come out. So a program that waits for them before it sends more goes on | tests | `workers.py`, Fewer threads |
+| A signal, a full disk or a reader that goes away ends it also while threads are at work, with the same status and nothing left over | tests | `workers.py` |
 
 **Keep a secret**
 
@@ -99,6 +93,35 @@ tested in [ordered.py](../tests/ordered.py) against a saved program. The schedul
 | Damaged text (`--armor`) is refused like damaged bytes | proof for the parts, tests for the program | `armor::Reader`; `damage.py` |
 | A file that breaks the format in a way that age overlooks is refused, and the message says that age may still open it | tests | `vectors.py`, `words.rs` |
 | `AGE_PQC_REQUIRED` and `AGE_PQC_WARNINGS` mean here what they mean to age | tests | `program.py`, Keys |
+
+## Pieces on several threads
+
+A program that uses the library can do the same. `push` and `finish` need none of this.
+
+- **To encrypt,** give `Sealer::prepare` at most 65536 bytes at a time. Call `seal` on each `Piece` that it returns, on any thread. Write the results in
+  order, and behind them what `finish` returns.
+- **To decrypt,** `Opener::into_pieces` gives a `PieceReader` once the header and the nonce are in. Give its `prepare` at most 65536 bytes at a time, and call
+  `checked` on each `Check` that it returns. Give a result out only after all before it were `Ok`. After the first `Err`, throw the others away and `abandon`
+  the reader.
+- **Count them.** The compiler doesn't notice a `Piece` or a `Check` that is lost. `last_piece` looks at the last piece alone, so its `Ok` says nothing of a
+  check that was skipped.
+
+[Deferred.antt](../payload/lemmas/Deferred.antt) proves that these steps, taken in order, give what `push` gives.
+
+## Speed
+
+512 MiB from file to file in memory, in MiB/s, on a laptop (Intel Core Ultra 9 285H) that had other work to do. The best of six runs, or of three for text.
+
+| | vintage | age 1.4.0 |
+|---|---|---|
+| Encrypt, one processor | 1090 | 1640 |
+| Encrypt, four processors | 2110 | 1640 |
+| Decrypt, one processor | 1090 | 1650 |
+| Decrypt, four processors | 2090 | 1670 |
+| Encrypt to text, all processors | 750 | 690 |
+| Decrypt from text, all processors | 69 | 460 |
+
+On four processors, it takes about twice the processor time of age. A disk or a network that is slower than this hides the difference.
 
 ## The premises of a key
 
@@ -162,7 +185,7 @@ About files:
 About the program:
 
 - **Times and traces.** Nothing proves that times don't depend on a secret, or that it is wiped from memory.
-- **Speed.** This depends on the number of available cores and how fast the input and output can move.
+- **Speed.** [One laptop](#speed) says little about another machine.
 - **A passphrase typed safely without `vintage.sh`.** The program refuses at a terminal that shows it. One `vintage.sh` runs at a terminal at a time, if the system
   has `ps` and `flock`. A `kill` for the script alone counts only once the line is typed.
 - **SSH keys, plugins, and files of keys that are encrypted.** Use age. Or `vintage.sh -d keys.age | vintage -d -i - FILE`.

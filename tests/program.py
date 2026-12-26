@@ -18,7 +18,7 @@ def is_wrong(*arguments, word):
 status, output, _ = vintage("--help")
 check("--help", (status, output[:15]), (0, b"usage: vintage "))
 check("--help says the statuses", all(f" {number}  ".encode() in output for number in range(5)))
-check("--version", vintage("--version"), (0, b"v0.2.0\n", ""))
+check("--version", vintage("--version"), (0, b"v0.3.0\n", ""))
 is_wrong(word="nobody could open")
 is_wrong("--what", word="no option `what`")
 is_wrong("-r", word="needs a value")
