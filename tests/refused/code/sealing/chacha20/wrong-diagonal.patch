@@ -1,0 +1,12 @@
+Refused: double_round (lane i known.args.state.old)
+--- a/src/eight.rt
++++ b/src/eight.rt
+@@ -43,7 +43,7 @@
+     quarter(2, 6, 10, 14, state);
+     quarter(3, 7, 11, 15, state);
+
+-    quarter(0, 5, 10, 15, state);
++    quarter(0, 5, 10, 14, state);
+     quarter(1, 6, 11, 12, state);
+     quarter(2, 7, 8, 13, state);
+     quarter(3, 4, 9, 14, state);

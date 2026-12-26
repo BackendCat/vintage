@@ -1,0 +1,12 @@
+Refused: eight-initial-returns known i below = grind
+--- a/src/eight.rt
++++ b/src/eight.rt
+@@ -22,7 +22,7 @@
+ fn initial(key: &[u8; 32], number: u32, nonce: &[u8; 12]) -> Columns
+     ensures { (i : ℕ) → i < 8 → specs.lane i result ≡ specs.first_state key.now ((number + i) % 2 ^ 32) nonce.now }
+ {
+-    let counters = u32x8::splat(number) + u32x8::from_array([0, 1, 2, 3, 4, 5, 6, 7]);
++    let counters = u32x8::splat(number) + u32x8::from_array([0, 1, 2, 3, 4, 5, 6, 6]);
+     [
+         u32x8::splat(0x61707865), u32x8::splat(0x3320646e),
+         u32x8::splat(0x79622d32), u32x8::splat(0x6b206574),

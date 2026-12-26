@@ -1,0 +1,12 @@
+Refused: at known.element-state.value known.args.lane
+--- a/src/eight.rt
++++ b/src/eight.rt
+@@ -77,7 +77,7 @@
+ {
+     let mut words = [0; 16];
+     for i in 0..16 {
+-        words[i] = state[i].to_array()[lane];
++        words[i] = state[i].to_array()[0];
+     }
+     let mask = u32x16::from_array(words).to_le_bytes();
+     (u8x64::from_slice(text) ^ mask).to_array()

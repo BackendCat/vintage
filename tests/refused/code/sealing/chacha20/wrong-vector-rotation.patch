@@ -1,0 +1,13 @@
+Refused: `eight-quarter` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/eight.rt
++++ b/src/eight.rt
+@@ -57,7 +57,7 @@
+     step(a, b, d, 16, state);
+     step(c, d, b, 12, state);
+     step(a, b, d, 8, state);
+-    step(c, d, b, 7, state);
++    step(c, d, b, 6, state);
+ }
+
+ #[inline(always)]

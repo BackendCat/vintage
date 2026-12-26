@@ -1,0 +1,13 @@
+Refused: projected start i _ j known.element-start.is
+Refused: get_elem? known.initial-start.result known.loop-i.i
+--- a/src/eight.rt
++++ b/src/eight.rt
+@@ -14,7 +14,7 @@
+         rounds(&mut state);
+     }
+     for i in 0..16 {
+-        state[i] = state[i] + start[i];
++        state[i] = state[i] + start[0];
+     }
+     state
+ }

@@ -1,0 +1,10 @@
+Refused: grind is_mask
+--- a/src/eight.rt
++++ b/src/eight.rt
+@@ -80,5 +80,5 @@
+         words[i] = state[i].to_array()[lane];
+     }
+     let mask = u32x16::from_array(words).to_le_bytes();
+-    (u8x64::from_slice(text) ^ mask).to_array()
++    (u8x64::from_slice(text) - mask).to_array()
+ }
