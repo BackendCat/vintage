@@ -98,17 +98,14 @@ fn open_by_parts<'a>(
 You need x86-64 Linux with AVX2.
 
 ```sh
-curl -LO https://github.com/BackendCat/vintage/releases/download/v0.1.0/vintage-0.1.0-linux-x86_64.tar.gz
-curl -LO https://github.com/BackendCat/vintage/releases/download/v0.1.0/vintage-0.1.0-linux-x86_64.tar.gz.sha256
-sha256sum -c vintage-0.1.0-linux-x86_64.tar.gz.sha256 && tar -xf vintage-0.1.0-linux-x86_64.tar.gz
+curl -LO https://github.com/BackendCat/vintage/releases/download/v0.2.0/vintage-0.2.0-linux-x86_64.tar.gz
+curl -LO https://github.com/BackendCat/vintage/releases/download/v0.2.0/vintage-0.2.0-linux-x86_64.tar.gz.sha256
+sha256sum -c vintage-0.2.0-linux-x86_64.tar.gz.sha256 && tar -xf vintage-0.2.0-linux-x86_64.tar.gz
 ```
 
-Whether GitHub built it from this repository: `gh attestation verify vintage-0.1.0-linux-x86_64.tar.gz --repo BackendCat/vintage`.
+Whether GitHub built it from this repository: `gh attestation verify vintage-0.2.0-linux-x86_64.tar.gz --repo BackendCat/vintage`.
 
-The instructions below use vintage 0.1.0. The unreleased source needs ratchet 0.3.0 for the X25519 proof.
-Until that tag exists, use a local override for ratchet with `curve/laws`.
-
-To build and prove the release:
+Or build and prove it:
 
 1. Get [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` in `.cache/upstream`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has it built.
 2. `bazel build //programs/vintage_cli`. The program is `bazel-bin/programs/vintage_cli/vintage_cli`.
@@ -120,7 +117,7 @@ bazel_dep(name = "vintage")
 git_override(
     module_name = "vintage",
     remote = "https://github.com/BackendCat/vintage.git",
-    tag = "v0.1.0",
+    tag = "v0.2.0",
 )
 
 bazel_dep(name = "passhash")
@@ -134,7 +131,7 @@ bazel_dep(name = "ratchet")
 git_override(
     module_name = "ratchet",
     remote = "https://github.com/BackendCat/ratchet.git",
-    tag = "v0.2.0",
+    tag = "v0.3.0",
 )
 
 bazel_dep(name = "rattle")
@@ -151,7 +148,7 @@ Then put `"@vintage//:vintage"` in your `deps`.
 In a build with proofs, AnTT checks without axioms or gaps that:
 
 - **A round trip gives the content back,** in whatever parts it comes. With a passphrase, this needs only that `most_work` is at least the `work` it was made with. With a key, no earlier stanza may open with it or stop the search with a weak share. Hybrid keys also need ML-KEM to give both sides the same secret.
-- **Both sides get the same X25519 bytes.** The unreleased version proves this for ordinary and hybrid keys. Both sides still reject an all-zero result. Agreement says nothing about who else can find the secret.
+- **Both sides get the same X25519 bytes.** That holds for ordinary and hybrid keys. Both sides still reject an all-zero result. Agreement says nothing about who else can find the secret.
 - **`decrypt` gives a content exactly if the file is valid and has this content.** [specs](specs/Lib.antt) says what valid means.
 - **What comes out early is the beginning of the content,** also of a bad file.
 - **Each secret that is drawn goes to one place,** so no key meets a nonce twice while the system's random bytes don't repeat.

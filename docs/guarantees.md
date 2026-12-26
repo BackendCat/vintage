@@ -1,6 +1,6 @@
 # What vintage promises
 
-The rows are about version 0.1.0. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
+The rows are about version 0.2.0. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
 proved functions and never panics. What it does with files, screen and input is tested, not proved. Tests are in `tests/`, with their section
 behind the name.
 
