@@ -33,6 +33,7 @@ below=core,std
 roots=()
 for crate in "${crates[@]}"; do
   if [ "$crate" = . ]; then name=vintage; else name=$(basename "$crate"); fi
+  if [ "$crate" = keys ]; then name=vintage_keys; fi
   roots+=("$name=$crate/src/lib.rt,$below")
   below+=,$name
 done

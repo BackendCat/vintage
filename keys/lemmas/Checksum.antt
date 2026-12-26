@@ -1,7 +1,7 @@
 -- The checksum of a text in parts.
 
 from Prim.Native.Nat use ℕ
-from Rattle.keys.specs use mixed, mixed_all
+from Rattle.vintage_keys.specs use mixed, mixed_all
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 

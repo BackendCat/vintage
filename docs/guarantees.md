@@ -28,7 +28,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | So a file that was changed, cut, extended, or put together from others is refused | [the ciphers](#what-we-rely-on), since a forged tag would pass; tests with 2,700 damaged files | `damage.py` |
 | What comes out before the end was seen is the beginning of the content, also if the file turns out to be bad later: each byte was in its place in a piece with the right tag | proof | `Opener::push` (`HasCome`), `begins_a_valid_file` in `lemmas/Beginning.antt`; `damage.py` |
 | A program that uses the library can't forget the end: a `Sealer` or an `Opener` that is neither finished nor abandoned doesn't compile | the compiler; tests | `tests/forgets`, `run.sh` |
-| A wrong letter in a key is noticed | proof that only what `text` writes is read; how surely, the checksum says: up to 4 wrong letters in a key of the old kind always, more, or any in the long new keys, all but once in a billion | `keys::read`, `read_secret` |
+| A wrong letter in a key is noticed | proof that only what `text` writes is read; how surely, the checksum says: up to 4 wrong letters in a key of the old kind always, more, or any in the long new keys, all but once in a billion | `vintage_keys::read`, `read_secret` |
 | The message tells apart: damaged, cut, extended, not for these keys, a passphrase that is wrong, or something this program doesn't have. Where two look the same, it names both | tests for the main ones; no proof covers the reasons | `damage.py`, `program.py` |
 
 **Work on several pieces at once**

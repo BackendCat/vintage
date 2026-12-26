@@ -3,6 +3,11 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 package(default_visibility = ["//visibility:public"])
 
 rattle_library(
-    name = "keys",
+    name = "vintage_keys",
     deps = ["@rattle//library/std"],
+)
+
+alias(
+    name = "keys",
+    actual = ":vintage_keys",
 )

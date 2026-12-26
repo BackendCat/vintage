@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The crate at `@vintage//keys` can now be used alongside the keys crate from ratchet.
+  Change direct source imports from `keys::` to `vintage_keys::`.
+  The Bazel label stays the same.
+
 ## 0.4.2 - 2026-12-26
 
 Update vintage to reduce exposure of secret keys on shared computers. It avoids indexing a table with secret key letters and takes extra care to clear temporary buffers during hybrid decryption. Other copies can remain in memory. Your existing keys and encrypted files still work. You do not need to encrypt them again.
