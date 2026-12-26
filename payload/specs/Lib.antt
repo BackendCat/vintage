@@ -3,7 +3,8 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aead.specs use seal
 from Rattle.core.specs.Numbers.Bits use big_endian
-from Rattle.payload.types use Fault, Opening, Sealing
+from Rattle.payload.types use Fault, Opening, Piece, Sealing
+from std.Option use Option, none, some
 from RattleGenerated.Prelude use Err, Ok, Result
 from native.List use drop, length, take
 from std.Bool use Bool, cond
@@ -63,6 +64,13 @@ cut content = cut_in ((length content - 1) / 65536) content
 -- What is still to be written if this much content follows.
 abbrev pub to_seal : Sealing → (content : List ℕ) → List ℕ
 to_seal it content = sealed it.key it.number (cut (it.held ++ content))
+
+abbrev pub output : Piece → List ℕ
+output piece = seal piece.key (nonce_of piece.number 0) piece.text
+
+abbrev pub ready : Option Piece → List ℕ
+ready none = []
+ready (some piece) = output piece
 
 -- ---- Reading part by part
 

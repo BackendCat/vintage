@@ -8,6 +8,8 @@ abbrev pub allowances {𝓁} : List (String × Allowance {𝓁})
 allowances = [
   ("", no_more),
   ("Sealing::impl-Drop", allocations),
+  ("Piece::impl-Drop", allocations),
+  ("impl-Piece", allocations),
   ("impl-Sealing", allocations),
   ("Opening::impl-Drop", allocations),
   ("impl-Opening", allocations),

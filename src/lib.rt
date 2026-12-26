@@ -9,6 +9,7 @@
 mod opening;
 mod sealing;
 
+pub use payload::Piece;
 pub use opening::{Opener, Refused, Unfinished, decrypt};
 pub use recipients::{HIGHEST_WORK, HybridSecret, Identity, Secret};
 pub use sealing::{CannotEncrypt, Recipients, Sealer, encrypt};

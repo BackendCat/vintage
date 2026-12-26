@@ -76,6 +76,18 @@ impl Sealer {
         (Sealer { pieces }, sealed)
     }
 
+    /// Seal each returned piece once and write the results in order, before the bytes from finish.
+    pub fn prepare(self, content: &[u8]) -> (Sealer, Option<payload::Piece>)
+        requires { length content.now ≤ 65536 }
+        ensures {
+            (more : _) → specs.to_seal self.pieces (content.now ++ more)
+                ≡ specs.payload.ready result.1 ++ specs.to_seal result.0.pieces more
+        }
+    {
+        let (pieces, work) = self.pieces.prepare(content);
+        (Sealer { pieces }, work)
+    }
+
     pub fn finish(self) -> Vec<u8>
         ensures { result ≡ specs.to_seal self.pieces [] }
     {

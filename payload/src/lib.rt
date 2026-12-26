@@ -24,6 +24,22 @@ pub struct Sealing {
     ghost short: { length held ≤ 65536 },
 }
 
+/// A non-final piece. Its number and bytes travel together.
+#[derive(Drop)]
+pub struct Piece {
+    key: [u8; 32],
+    number: u128,
+    text: Vec<u8>,
+}
+
+impl Piece {
+    pub fn seal(self) -> Vec<u8>
+        ensures { result ≡ specs.output self }
+    {
+        seal(&self.key, &nonce(self.number, false), &self.text)
+    }
+}
+
 impl Sealing {
     pub fn new(key: [u8; 32]) -> Sealing
         ensures { (result.key ≡ key) × (result.number ≡ 0) × (result.held ≡ []) }
@@ -45,6 +61,25 @@ impl Sealing {
             rest = after;
         }
         (Sealing { key, number, held: rest.to_vec() }, sealed)
+    }
+
+    /// At most one piece is ready after a read of this size.
+    pub fn prepare(self, content: &[u8]) -> (Sealing, Option<Piece>)
+        requires { length content.now ≤ 65536 }
+        ensures {
+            (more : _) → specs.to_seal self (content.now ++ more) ≡ specs.ready result.1 ++ specs.to_seal result.0 more
+        }
+    {
+        let Sealing { key, number, mut held } = self;
+        let at = PIECE - held.len();
+        if content.len() <= at {
+            held.extend_from_slice(content);
+            return (Sealing { key, number, held }, None);
+        }
+        held.extend_from_slice(&content[..at]);
+        let rest = content[at..].to_vec();
+        let piece = Piece { key, number, text: held };
+        (Sealing { key, number: number.wrapping_add(1), held: rest }, Some(piece))
     }
 
     /// The last piece.

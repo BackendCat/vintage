@@ -7,7 +7,7 @@ from Rattle.payload.crate.needs use
     impl-Opening-finish-returns-goal, impl-Opening-push-loop-rest-preserved-goal, impl-Opening-push-returns-else-open-clause-opens-goal,
     impl-Opening-push-returns-clause-came-goal,
     impl-Opening-push-returns-clause-opens-goal, impl-Opening-push-returns-then-number-clause-opens-goal, impl-Sealing-finish-returns-goal,
-    impl-Sealing-push-loop-rest-preserved-goal
+    impl-Sealing-prepare-returns-goal, impl-Sealing-push-loop-rest-preserved-goal
 from Rattle.payload.specs use HasOpened, IsLeft, IsSealed, Opens, cut, nonce_of, sealed
 from Rattle.payload.specs.Lemmas.Pieces use
     IsOpenSoFar, cut-short, is_last, last_piece, more_behind, open_ends, open_goes_on, opened_next, sealed-piece, sealed-wrapped
@@ -195,3 +195,29 @@ impl-Opening-finish-returns known last =
       | inr (inr way) ↦
         ((λ is. absurd (cc only (way.value-2-is, is))),
          λ is. absurd (cc only (way.in-None.is, sealed_is.0 (left is).0))) ]
+
+pub impl-Sealing-prepare-returns {𝓁} : impl-Sealing-prepare-returns-goal {𝓁}
+impl-Sealing-prepare-returns known more =
+    let key = known.args.self.key in
+    let n = known.args.self.number in
+    let held = known.args.self.held in
+    let text = known.args.content.now in
+    let at = known.at.result in
+    let part = known.borrow-extend_from_slice-2.new in
+    let rest = known.to_vec-rest.result in
+    let front : part ≡ held ++ take at text = grind (with_lists) in
+    let back : rest ≡ drop at text = grind (with_lists) in
+    let full : length part ≡ 65536 =
+      omega (ap length front, length-append held (take at text), length-take_of_le at text (grind),
+        known.ranges.self-invariant.short, known.at.is, known.len.ensures.value) in
+    let some_left : 0 < length rest = omega (ap length back, length-drop at text, known.if-len-at.is, known.len-2.ensures.value) in
+    let split : held ++ (text ++ more) ≡ part ++ (rest ++ more) =
+      ap (λ l. held ++ (l ++ more)) (sym (take-append-drop at text))
+      ∙ ap (λ l. held ++ l) (append_assoc (take at text) (drop at text) more)
+      ∙ sym (append_assoc held (take at text) (drop at text ++ more))
+      ∙ sym (λ i. front i ++ (back i ++ more)) in
+    let next = sealed-wrapped key known.wrapping_add.result (suc n) (cut (rest ++ more))
+      (omega (known.wrapping_add.ensures.value)) in
+    ap (λ l. sealed key n (cut l)) split
+    ∙ sealed-piece key n part (rest ++ more) full (more_behind rest more some_left)
+    ∙ ap (λ l. seal key (nonce_of n 0) part ++ l) (sym next)
