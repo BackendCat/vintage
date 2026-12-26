@@ -16,6 +16,9 @@ pub use sealing::{CannotEncrypt, Recipients, Sealer, encrypt};
 /// The header, up to the content's nonce, is no longer than this. It is the limit of age.
 pub const LONGEST_HEADER: usize = 2 * 1024 * 1024;
 
+/// A file is encrypted to no more public keys than this, since age reads no more. A file with more of them is still read here.
+pub const MOST_RECIPIENTS: usize = 1024;
+
 /// The code in the last line of the header. Only somebody who has the file's key can make it.
 fn code(file_key: &[u8; 16], head: &[u8]) -> [u8; 32]
     ensures { result ≡ specs.code file_key.now head.now }

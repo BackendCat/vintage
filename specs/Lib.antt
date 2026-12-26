@@ -128,6 +128,11 @@ secrets_for (Hybrid keys) = 2 * length keys
 secrets_for (X25519 keys) = length keys
 secrets_for (Passphrase _ _) = 1
 
+abbrev pub stanzas_for : Recipients → ℕ
+stanzas_for (Hybrid keys) = length keys
+stanzas_for (X25519 keys) = length keys
+stanzas_for (Passphrase _ _) = 1
+
 -- One stanza for each key, with a secret of its own.
 abbrev pub AreForKeys : (keys drawn : List (List ℕ)) (file_key : List ℕ) → List Stanza → Type 0
 AreForKeys [] drawn file_key [] = Unit {0}
@@ -150,7 +155,8 @@ AreFor (Passphrase passphrase work) drawn file_key stanzas =
     (salt : List ℕ) × (drawn ≡ [ salt ]) × (length salt ≡ 32) × AreBytes salt × (0 < work) × (work ≤ 24)
     × (stanzas ≡ [ for_passphrase passphrase (take 16 salt) work file_key ])
 
--- The first secret gives the key of the file and the nonce of its content, and the others are for the recipients.
+-- The first secret gives the key of the file and the nonce of its content, and the others are for the recipients. age reads no
+-- file with more than 1024 of them, so none is written.
 abbrev pub IsEncrypted : Recipients → (drawn : List (List ℕ)) (content file : List ℕ) → Type 0
 IsEncrypted recipients drawn content file =
     (first : List ℕ) × (others : List (List ℕ)) × (header : Header)
@@ -158,6 +164,7 @@ IsEncrypted recipients drawn content file =
     × IsHeader header × (length (whole header) ≤ 2097152) × AreFor recipients others (take 16 first) header.stanzas
     × (header.code ≡ code (take 16 first) (head header.stanzas))
     × (file ≡ whole header ++ (drop 16 first ++ sealed (payload_key (take 16 first) (drop 16 first)) 0 (cut content)))
+    × (stanzas_for recipients ≤ 1024)
 
 -- What came out first, with all that is still to be sealed behind it, is the file.
 abbrev pub IsBegun : Recipients → (drawn : List (List ℕ)) → Sealing → (start : List ℕ) → Type 0
@@ -179,8 +186,9 @@ IsNoKeyOrNone keys _ = ⊥
 abbrev pub IsWhy : Recipients → CannotEncrypt → Type 0
 IsWhy recipients NoRandomness = DrawsNothing
 IsWhy recipients TooMany =
-    (drawn : List (List ℕ)) × (file_key : List ℕ) × (header : Header)
-    × AreFor recipients drawn file_key header.stanzas × (2097152 < length (whole header))
+    (1024 < stanzas_for recipients)
+    ⊎ ((drawn : List (List ℕ)) × (file_key : List ℕ) × (header : Header)
+    × AreFor recipients drawn file_key header.stanzas × (2097152 < length (whole header)))
 IsWhy (Hybrid keys) why = IsNoKeyOrNone keys why
 IsWhy (X25519 keys) why = IsWeakOrNone keys why
 IsWhy (Passphrase _ work) Work = (0 < work) × (work ≤ 24) → ⊥

@@ -512,7 +512,7 @@ sealing-begin-returns-clause-begun known made is content =
     subst (λ (m : Sealer × List ℕ). IsBegun recipients drawn m.0.pieces m.1) {x = (record { pieces = known.new.result }, known.borrow-extend_from_slice-2.new)}
       (cc only is)
       (λ content. (first, others, header, all, known.ranges-drawn.value-length,
-        (wraps.1, wraps.2, known.code-code.range-length, known.code-code.range-items), short, ours, is_code, file content)) content
+        (wraps.1, wraps.2, known.code-code.range-length, known.code-code.range-items), short, ours, is_code, file content, known.requires.1)) content
 
 pub sealing-begin-returns-then-len-gt2097152-clause-refused {𝓁} : sealing-begin-returns-then-len-gt2097152-clause-refused-goal {𝓁}
 sealing-begin-returns-then-len-gt2097152-clause-refused known why is =
@@ -528,7 +528,7 @@ sealing-begin-returns-then-len-gt2097152-clause-refused known why is =
     let long : 2097152 < length (whole header) =
       omega only (known.if-len-gt2097152.is, known.len.ensures.value, ap length closed) in
     let wraps = known.wrap_all-stanzas.ensures.wrapped stanzas known.in_ok-stanzas.is in
-    subst (IsWhy recipients) {x = TooMany} (cc only is) (known.index.result.now, known.front.result, header, wraps.0, long)
+    subst (IsWhy recipients) {x = TooMany} (cc only is) (inr (known.index.result.now, known.front.result, header, wraps.0, long))
 
 pub sealing-wrap_all-returns-clause-wrapped {𝓁} : sealing-wrap_all-returns-clause-wrapped-goal {𝓁}
 sealing-wrap_all-returns-clause-wrapped known stanzas is =
