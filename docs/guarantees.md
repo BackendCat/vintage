@@ -106,7 +106,7 @@ If one failed, the file would be refused. No other content would come out.
 - **Anything after `kill -9` or a power cut**, but this: the output has its old content or all of the new one. A hidden file `.vintage-...` can be left beside it. Delete
   it: it may hold decrypted content.
 - **Times and traces.** Nothing proves that the time doesn't depend on a secret, or that a secret is wiped from memory. It can get into the swap.
-- **Speed.** Bytes take two to four times as long as in age, and text four times. See the README.
+- **Speed.** Bytes take two to three times as long as in age, and reading text four times. `tests/speed.py` measures it.
 - **A passphrase typed safely without `vintage.sh`.** The program can't hide it, so it refuses at a terminal that shows it.
 - **SSH keys, plugins, and files of keys that are encrypted.** Use age. For the last, `vintage -d keys.age | vintage -d -i - FILE` works.
 - **Any other system than Linux on x86-64.**
