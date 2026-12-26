@@ -67,7 +67,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | A FILE that is replaced keeps its owner, its group, what each may read, write and execute, and its access list. If the new one can't get them, it is refused | tests for all but the owner, which would need root | `outputs.py`, Where the output goes |
 | A decrypted file that is new can be read and written by its owner alone. Other outputs get the rights that the system gives to new files | tests | the same |
 | A link stays a link | tests | the same |
-| No file is written that is also read: not the input and no file of keys, whether by another name, a link, `-`, `<`, `>` or `>>` | tests | `outputs.py`, A file that is read is never written |
+| Vintage refuses direct writes to an input or key file. Shell `>` can erase it first. A pipe hides the source | tests | `outputs.py`, A file that is read is never written |
 | If nothing has the name when the output is opened, nothing is replaced: a file that appears later stays, and the new one is refused. The output is opened after the keys were read, and for decrypting after the header | tests; on a file system without such a step, such as NFS, a moment is left | `outputs.py`, Interrupted |
 | `keygen` replaces no file, neither by new keys nor by public ones | tests | `program.py`, Keys |
 
