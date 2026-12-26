@@ -18,6 +18,8 @@ Not made or endorsed by the authors of age. Files go both ways between it, age 1
 
 ## Example
 
+A note is encrypted and opened again. Then a copy of which only the first 200 bytes arrived:
+
 ```text
 $ vintage keygen -o key.txt
 Public key: age1pq1vyvq4mx5vmc48duf923y3dces0f8wz7ccugdq5y6r2rk0s2lrcasn9t5...
@@ -27,6 +29,35 @@ hello
 $ head -c 200 notes.age | vintage --decrypt -i key.txt
 vintage: the end is missing: the file was cut
 ```
+
+## Install
+
+You need Linux on an x86-64-v3 processor, which has AVX2: `grep avx2 /proc/cpuinfo` shows it. On any other, each call stops with `Illegal instruction`. The last two lines make a key, and encrypt and open a word with it:
+
+<!-- script -->
+```sh
+curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.3.0/vintage-0.3.0-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c vintage-0.3.0-linux-x86_64.tar.gz.sha256 &&
+  tar -xf vintage-0.3.0-linux-x86_64.tar.gz &&
+  cd vintage-0.3.0-linux-x86_64 &&
+  ./vintage keygen -o key.txt &&
+  echo hello | ./vintage --encrypt -i key.txt | ./vintage --decrypt -i key.txt
+```
+
+<!-- output -->
+```text
+Public key: age1pq1...
+hello
+```
+
+`sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path. Whether GitHub built the archive from this repository: `gh attestation verify vintage-0.3.0-linux-x86_64.tar.gz --repo BackendCat/vintage`, in the folder where you began.
+
+Or build and prove it:
+
+1. Get [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` in `.cache/upstream`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has it built.
+2. `bazel build //programs/vintage_cli`. The program is `bazel-bin/programs/vintage_cli/vintage_cli`.
+
+## Backups and other calls
 
 **It encrypts the bytes it gets.** If the program in front of a pipe fails, half a backup becomes a valid file. So:
 
@@ -93,24 +124,7 @@ fn open_by_parts<'a>(
 
 `encrypt` and `decrypt` take a file as a whole, `Sealer` and `Opener` in parts, also [on several threads](docs/guarantees.md#pieces-on-several-threads). A program that neither says `finish` nor `abandon` doesn't compile. Save what `finish` returns too. A crash can leave secrets in a core file, so call `prctl_set_dumpable(4, 0)` first.
 
-## Install
-
-You need Linux on an x86-64-v3 processor, which has AVX2: `grep avx2 /proc/cpuinfo` shows it. On any other, each call stops with `Illegal instruction`.
-
-```sh
-curl -LO https://github.com/BackendCat/vintage/releases/download/v0.3.0/vintage-0.3.0-linux-x86_64.tar.gz
-curl -LO https://github.com/BackendCat/vintage/releases/download/v0.3.0/vintage-0.3.0-linux-x86_64.tar.gz.sha256
-sha256sum -c vintage-0.3.0-linux-x86_64.tar.gz.sha256 && tar -xf vintage-0.3.0-linux-x86_64.tar.gz
-```
-
-Whether GitHub built it from this repository: `gh attestation verify vintage-0.3.0-linux-x86_64.tar.gz --repo BackendCat/vintage`.
-
-Or build and prove it:
-
-1. Get [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` in `.cache/upstream`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has it built.
-2. `bazel build //programs/vintage_cli`. The program is `bazel-bin/programs/vintage_cli/vintage_cli`.
-
-For the library, copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`:
+To use it, copy `.bazelversion` and `.bazelrc` from here, and add this to your `MODULE.bazel`:
 
 ```starlark
 bazel_dep(name = "vintage")
