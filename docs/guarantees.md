@@ -37,7 +37,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 |---|---|---|
 | The program gives the pieces out in their order, each only after it and all before it were checked. The first one that is damaged ends it, and nothing behind that comes out | proof for each piece (`checked`, `last_piece`, [Deferred.antt](../payload/lemmas/Deferred.antt)); tests for the order | `workers.py`, `damage.py` |
 | If the system gives fewer threads than asked for, or none, all is the same but slower. There are at most four, and one if there is one processor | tests | `workers.py`, Fewer threads |
-| While the input waits, all pieces that are whole come out. So a program that waits for them before it sends more goes on | tests | `workers.py`, Fewer threads |
+| Even a full piece can be last. Send another byte or close input before waiting for it to avoid deadlock | tests | `workers.py`, Fewer threads |
 | A signal, a full disk or a reader that goes away ends it also while threads are at work, with the same status and nothing left over | tests | `workers.py` |
 
 **Keep a secret**
