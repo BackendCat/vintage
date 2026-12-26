@@ -71,13 +71,12 @@ CanReceive seed sent =
     (dk_accepted ML_KEM_768 (lattice_keys seed).1 ≡ true) × (rfc.x25519 (curve_secret seed) (drop 1088 sent) ≢ replicate 32 0)
 
 -- What the round trip needs of ML-KEM: the owner gets the secret that the sender has. FIPS 203, table 1, gives the odds
--- that they don't as 1 in 2 ^ 164.8. The check of the key passes for every key that is made as above, but that is not
--- proved here.
+-- that they don't as 1 in 2 ^ 164.8. The key checks are proved separately in Lemmas.Generated.
 abbrev pub LatticeAgrees : (seed message : List ℕ) → Type 0
 LatticeAgrees seed message =
     let keys = lattice_keys seed in
     let encapsulated = Encaps_internal ML_KEM_768 keys.0 message in
-    (dk_accepted ML_KEM_768 keys.1 ≡ true) × (Decaps_internal ML_KEM_768 keys.1 encapsulated.1 ≡ encapsulated.0)
+    Decaps_internal ML_KEM_768 keys.1 encapsulated.1 ≡ encapsulated.0
 
 -- And of the curve.
 abbrev pub CurveAgrees : (seed own : List ℕ) → Type 0

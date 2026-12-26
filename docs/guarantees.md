@@ -86,9 +86,11 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 A passphrase needs one: whoever opens the file allows as much work as it was made with (`most_work` is at least `work`). The program makes files with 18 and
 opens up to 20. For a key, the theorems name what they need as arguments:
 
-- **Both sides of the key agreement get the same secret.** For X25519 that is a fact of mathematics which nobody has proved in AnTT yet (`both_agree`,
-  `CurveAgrees`). For ML-KEM-768 it can fail: once in 2^164.8 files, says [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203), table 1. `LatticeAgrees` also
-  has that the owner's key passes the standard's check of its own form.
+- **Both sides of the key agreement get the same secret.** For X25519 this is still a premise here (`both_agree`,
+  `CurveAgrees`). For ML-KEM-768, `LatticeAgrees` requires only that decapsulation returns the sender's secret.
+  [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203), table 1, gives a failure probability of 2^-164.8.
+  Both ML-KEM key checks pass for every seed, as proved by `generated_accepted` and `generated_public_checked`
+  in [Agreement.antt](../hybrid/lemmas/Agreement.antt).
 - **No stanza in front of yours opens with your key** (`none_before`). That would be a forged tag.
 
 If one failed, the file would be refused. No other content would come out.

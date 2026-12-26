@@ -42,7 +42,7 @@ pub hybrid_opens : (seed message own file_key : List ℕ) → length file_key �
     → OpensWithHybrid seed (for_hybrid (hybrid.public_key seed) message own file_key) file_key
 hybrid_opens seed message own file_key sixteen lattice curve can_send =
     let public = hybrid.public_key seed in
-    (sent public message own, is_sent public message own file_key, sixteen, can_receive seed message own lattice curve can_send,
+    (sent public message own, is_sent public message own file_key, sixteen, can_receive seed message own curve can_send,
       ap (λ shared. wrapped_with shared file_key) (both_agree seed message own lattice curve))
 
 pub passphrase_opens : (passphrase salt : List ℕ) (work : ℕ) (file_key : List ℕ) → length salt ≡ 16 → AreBytes salt
