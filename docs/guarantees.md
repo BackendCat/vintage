@@ -129,8 +129,7 @@ A program that uses the library can do the same. `push` and `finish` need none o
 On four processors, vintage takes about twice the processor time of age. A disk or a network that is slower than this hides the difference. A busy server with
 32 processors (AMD EPYC 9575F), through pipes, gave medians of 2345 against 1584 to encrypt and 2700 against 1567 to decrypt.
 
-The program takes a thread for each processor that it may run on, up to three beside the first. It doesn't look at the quota of a container: there it is not
-faster than its share, and nothing else changes. `taskset -c 0 vintage ...` keeps it to one thread, and takes the least processor time.
+Vintage uses up to four available processors and ignores container quotas. Choose an allowed CPU from `taskset -pc $$`. If 0 is allowed, `taskset -c 0 vintage ...` uses one thread.
 
 ## The premises of a key
 

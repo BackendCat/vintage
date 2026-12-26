@@ -212,7 +212,7 @@ What the terminal program does with files, threads and the screen is tested, not
 - **Stricter than age.** A few files that break the format open only there.
 - **Passphrases** cost about 256 MiB to encrypt at work factor 18. Decryption allows up to 1 GiB by default (2^20 rounds). Raising the limit with `--max-work-factor N` can require more memory. The largest factor allowed is 24.
 - **Speed:** with four processors, bytes go about as fast as with age, for twice its processor time. With one, age is about one and a half times as fast. It reads text (`-a`) about five times as fast. [Measured](docs/guarantees.md#speed) on one busy laptop.
-- **Up to four threads** work on a file. `taskset -c 0 vintage ...` keeps it to one.
+- **Up to four threads.** For one, choose a CPU from `taskset -pc $$` and prefix the call with `taskset -c CPU`.
 - **No** SSH keys or plugins.
 - After `kill -9` or a power cut, look for hidden `.vintage-...` files beside the output. They can contain plaintext or a key. Anyone allowed to read the old file may be able to read the temporary file. Partial files can remain without `/proc` or on systems without unnamed temporary files, including NFS. Even with both, a complete file can remain during replacement. [What is left then](docs/guarantees.md#what-we-do-not-promise).
 - Running time may depend on secrets. Copies can remain in memory or swap.
