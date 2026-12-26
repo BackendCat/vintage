@@ -3,7 +3,7 @@ Refused: goal returns
 --- a/src/lib.rt
 +++ b/src/lib.rt
 @@ -94,7 +94,7 @@
-     prove! { specs.AreSmallProducts (sum.0 + block.0) (sum.1 + block.1) (sum.2 + block.2) by };
+     prove! { specs.AreWideProducts (sum.0 + block.0) (sum.1 + block.1) (sum.2 + block.2) by };
  
      // 2^132 is 20 modulo the prime.
 -    let folded = (r.1 * 20, r.2 * 20);

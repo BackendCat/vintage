@@ -1,0 +1,12 @@
+Refused: grind (at_offset text 0 omega) in
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -166,7 +166,7 @@
+     let cube = reduced(square, by, 0, 0, 0);
+     let fourth = reduced(cube, by, 0, 0, 0);
+     while rest.len() >= 64 {
+-        let a = absorb(sum, fourth, eight(rest, 0), eight(rest, 8), 1);
++        let a = absorb(sum, cube, eight(rest, 0), eight(rest, 8), 1);
+         let b = absorb((0, 0, 0), cube, eight(rest, 16), eight(rest, 24), 1);
+         let c = absorb((0, 0, 0), square, eight(rest, 32), eight(rest, 40), 1);
+         let d = absorb((0, 0, 0), by, eight(rest, 48), eight(rest, 56), 1);

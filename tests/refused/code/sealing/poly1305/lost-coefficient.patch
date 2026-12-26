@@ -1,0 +1,13 @@
+Refused: omega (known.carried-sum.ensures.value, aa
+Refused: `omega`: the goal does not follow
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -170,7 +170,7 @@
+         let b = absorb((0, 0, 0), cube, eight(rest, 16), eight(rest, 24), 1);
+         let c = absorb((0, 0, 0), square, eight(rest, 32), eight(rest, 40), 1);
+         let d = absorb((0, 0, 0), by, eight(rest, 48), eight(rest, 56), 1);
+-        sum = carried(a.0 + b.0 + c.0 + d.0, a.1 + b.1 + c.1 + d.1, a.2 + b.2 + c.2 + d.2);
++        sum = carried(a.0 + b.0 + c.0 + d.0, a.1 + b.1 + c.1 + c.1, a.2 + b.2 + c.2 + d.2);
+         rest = &rest[64..];
+     }
+     (sum, rest)
