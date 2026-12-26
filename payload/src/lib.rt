@@ -88,7 +88,13 @@ impl Opening {
 
     /// The content of all pieces that are whole and surely not the last one.
     pub fn push(self, sealed: &[u8]) -> Result<(Opening, Vec<u8>), Fault>
-        ensures { specs.Opens self sealed.now result }
+        ensures opens { specs.Opens self sealed.now result }
+        ensures came {
+            (after given : _) (read before : List ℕ) → result ≡ Ok (after, given)
+                → specs.HasOpened self.key read before self.number self.held
+                → (after.key ≡ self.key)
+                    × specs.HasOpened self.key (read ++ sealed.now) (before ++ given) after.number after.held
+        }
     {
         let Opening { key, mut number, mut held } = self;
         held.extend_from_slice(sealed);

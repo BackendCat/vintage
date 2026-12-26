@@ -1,0 +1,37 @@
+-- What came out of a file before its end was seen is the beginning of a content, also if the file turns out to be bad.
+
+from Prim.Native.Nat use zero, ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.aead.specs use seal
+from Rattle.header.specs use whole
+from Rattle.payload.specs use IsSealed, joined, nonce_of, sealed_on
+from Rattle.payload.specs.Lemmas.Pieces use is_beginning
+from Rattle.payload.types use Opening
+from Rattle.recipients.types use Identity
+from Rattle.vintage.specs use HasCome, IsValid
+from Rattle.vintage.types use Content
+from native.List use length
+from std.List use List, append_assoc, ◌++◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- Put any last piece in the place of what was not opened yet, and it is a valid file, whose content begins with all that
+-- came out.
+pub begins_a_valid_file : (identities : List Identity) (read given : List ℕ) (opening : Opening)
+    → HasCome identities read given (Content opening) → opening.number < 2 ^ 88
+    → (last : List ℕ) → 0 < length last → length last ≤ 65536
+    → (start : List ℕ) × (read ≡ start ++ opening.held)
+      × IsValid identities (start ++ seal opening.key (nonce_of opening.number 1) last) (given ++ last)
+begins_a_valid_file identities read given opening
+    (header, file_key, nonce, behind, is_header, for_us, sixteen, is_read, key, (pieces, are, count, came, is_behind)) few last some short =
+    let opened = sealed_on opening.key 0 pieces in
+    let end = seal opening.key (nonce_of opening.number 1) last in
+    let sealed : IsSealed opening.key 0 (opened ++ end) (given ++ last) =
+      subst (λ l. IsSealed opening.key 0 (opened ++ end) (l ++ last)) (sym came)
+        (subst (λ n. IsSealed opening.key 0 (opened ++ seal opening.key (nonce_of n 1) last) (joined pieces ++ last)) (omega count)
+          (is_beginning opening.key 0 pieces last are some short (omega (count, few)))) in
+    (whole header ++ (nonce ++ opened),
+     is_read ∙ ap (λ l. whole header ++ (nonce ++ l)) is_behind
+     ∙ ap (λ l. whole header ++ l) (sym (append_assoc nonce opened opening.held))
+     ∙ sym (append_assoc (whole header) (nonce ++ opened) opening.held),
+     (header, file_key, nonce, opened ++ end, is_header, for_us, sixteen,
+     subst (λ k. IsSealed k 0 (opened ++ end) (given ++ last)) key sealed,
+     append_assoc (whole header) (nonce ++ opened) end ∙ ap (λ l. whole header ++ l) (append_assoc nonce opened end)))

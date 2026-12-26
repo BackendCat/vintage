@@ -68,7 +68,13 @@ impl<'a> Opener<'a> {
 
     /// The next part of the content, as far as it is sure. After a refusal nothing that follows could make the file good.
     pub fn push(self, part: &[u8]) -> Result<(Opener<'a>, Unfinished), Refused>
-        ensures { specs.Opens self part.now result }
+        ensures opens { specs.Opens self part.now result }
+        ensures came {
+            (after given : _) (read before : List ℕ) → result ≡ Ok (after, given)
+                → specs.HasCome self.identities.now read before self.state
+                → (after.identities ≡ self.identities)
+                    × specs.HasCome self.identities.now (read ++ part.now) (before ++ given.bytes) after.state
+        }
     {
         let Opener { identities, most_work, state } = self;
         let (state, bytes) = match state {
@@ -117,7 +123,11 @@ pub fn decrypt(file: &[u8], identities: &[Identity], most_work: u8) -> Result<Ve
 
 fn more_header(identities: &[Identity], most_work: u8, held: Vec<u8>, searched: usize) -> Result<(State, Vec<u8>), Refused>
     requires { most_work ≤ 24 }
-    ensures { specs.GoesOn (λ more content. specs.IsReadable identities.now most_work (held ++ more) content) (specs.IsLeftIn identities.now most_work) result }
+    ensures opens {
+        specs.GoesOn (λ more content. specs.IsReadable identities.now most_work (held ++ more) content)
+            (specs.IsLeftIn identities.now most_work) result
+    }
+    ensures came { (state given : _) → result ≡ Ok (state, given) → specs.HasCome identities.now held given state }
 {
     // Without this, a long header that comes in small parts would be read again for each of them.
     let is_long = held.len() > LONGEST_HEADER + 16;
@@ -164,7 +174,11 @@ fn find_end(text: &[u8], from: usize) -> Option<usize> {
 /// The pieces, and what is sure of their content. `None` if the header and the nonce behind it are not whole yet.
 fn begin(identities: &[Identity], most_work: u8, text: &[u8]) -> Result<Option<(Opening, Vec<u8>)>, Refused>
     requires { most_work ≤ 24 }
-    ensures { specs.Begins identities.now most_work text.now result }
+    ensures begins { specs.Begins identities.now most_work text.now result }
+    ensures came {
+        (opening given : _) → result ≡ Ok (Some (opening, given))
+            → specs.HasCome identities.now text.now given (types.Content opening)
+    }
 {
     let (header, rest) = match header::read(text) {
         Ok(it) => it,

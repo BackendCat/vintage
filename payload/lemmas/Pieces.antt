@@ -3,7 +3,8 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.aead.specs use seal
 from Rattle.aead.specs.Lemmas.Opening use length-seal
-from Rattle.payload.specs use AreNext, ArePieces, IsSealed, cut, cut_in, joined, nonce_of, sealed
+from Rattle.payload.specs use
+    AreNext, ArePieces, AreWhole, HasOpened, IsSealed, cut, cut_in, joined, nonce_of, sealed, sealed_on
 from native.List use drop, drop_left, length, length-append, length-drop, length-take_of_le, take, take-append-drop, take_left
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
@@ -189,3 +190,56 @@ open_ends key first payload given number rest sealed_piece after so_far split fu
     let next = piece_in_front key number sealed_piece (after ++ more) before.0 full (more_behind after more some)
       (subst (λ l. IsSealed key number l before.0) (ap (λ l. l ++ more) split ∙ append_assoc sealed_piece after more) before.2) in
     none next.0 next.2 next.5
+
+-- ---- What came out, whatever follows
+
+sealed_on-append : (key : List ℕ) (number : ℕ) (pieces : List (List ℕ)) (piece : List ℕ)
+    → sealed_on key number (pieces ++ [ piece ]) ≡ sealed_on key number pieces ++ seal key (nonce_of (number + length pieces) 0) piece
+sealed_on-append key number [] piece =
+    append-nil (seal key (nonce_of number 0) piece) ∙ ap (λ n. seal key (nonce_of n 0) piece) omega
+sealed_on-append key number (first ∷ pieces) piece =
+    ap (λ l. seal key (nonce_of number 0) first ++ l)
+      (sealed_on-append key (suc number) pieces piece
+       ∙ ap (λ n. sealed_on key (suc number) pieces ++ seal key (nonce_of n 0) piece) omega)
+    ∙ sym (append_assoc (seal key (nonce_of number 0) first) (sealed_on key (suc number) pieces) _)
+
+joined-append : (pieces : List (List ℕ)) (piece : List ℕ) → joined (pieces ++ [ piece ]) ≡ joined pieces ++ piece
+joined-append [] piece = append-nil piece
+joined-append (first ∷ pieces) piece =
+    ap (λ l. first ++ l) (joined-append pieces piece) ∙ sym (append_assoc first (joined pieces) piece)
+
+whole-append : (pieces : List (List ℕ)) (piece : List ℕ) → AreWhole pieces → length piece ≡ 65536 → AreWhole (pieces ++ [ piece ])
+whole-append [] piece are full = (full, tt)
+whole-append (first ∷ pieces) piece are full = (are.0, whole-append pieces piece are.1 full)
+
+pub opened_next : (key read given : List ℕ) (number : ℕ) (held sealed_piece after piece : List ℕ)
+    → HasOpened key read given number held → held ≡ sealed_piece ++ after → length sealed_piece ≡ 65552
+    → seal key (nonce_of number 0) piece ≡ sealed_piece → HasOpened key read (given ++ piece) (suc number) after
+opened_next key read given number held sealed_piece after piece (pieces, are, count, came, is_read) split full is =
+    (pieces ++ [ piece ],
+     whole-append pieces piece are (omega (ap length is, length-seal key (nonce_of number 0) piece, full)),
+     omega (count, length-append pieces [ piece ]),
+     ap (λ l. l ++ piece) came ∙ sym (joined-append pieces piece),
+     is_read ∙ ap (λ l. sealed_on key 0 pieces ++ l) split ∙ sym (append_assoc (sealed_on key 0 pieces) sealed_piece after)
+     ∙ ap (λ l. l ++ after)
+       (ap (λ l. sealed_on key 0 pieces ++ l) (sym is ∙ ap (λ n. seal key (nonce_of n 0) piece) (count ∙ omega))
+        ∙ sym (sealed_on-append key 0 pieces piece)))
+
+-- With any last piece behind it, what came out is the beginning of a whole payload.
+pub is_beginning : (key : List ℕ) (number : ℕ) (pieces : List (List ℕ)) (last : List ℕ) → AreWhole pieces
+    → 0 < length last → length last ≤ 65536 → number + length pieces < 2 ^ 88
+    → IsSealed key number (sealed_on key number pieces ++ seal key (nonce_of (number + length pieces) 1) last) (joined pieces ++ last)
+is_beginning key number [] last are some short few =
+    is_last key number _ last (omega (length-seal key (nonce_of (number + 0) 1) last, short)) (omega few)
+      (ap (λ n. seal key (nonce_of n 1) last) omega) (inl some)
+is_beginning key number (piece ∷ pieces) last are some short few =
+    let first = seal key (nonce_of number 0) piece in
+    let next = is_beginning key (suc number) pieces last are.1 some short (omega few) in
+    let numbers : suc number + length pieces ≡ number + length (piece ∷ pieces) = omega in
+    subst (λ l. IsSealed key number (first ++ sealed_on key (suc number) pieces ++ seal key (nonce_of (number + length (piece ∷ pieces)) 1) last) l)
+      (sym (append_assoc piece (joined pieces) last))
+      (subst (λ l. IsSealed key number l (piece ++ (joined pieces ++ last)))
+        (sym (append_assoc first (sealed_on key (suc number) pieces) _)
+         ∙ ap (λ n. first ++ sealed_on key (suc number) pieces ++ seal key (nonce_of n 1) last) numbers)
+        (piece_before key number piece first _ (joined pieces ++ last)
+          (omega (length-seal key (nonce_of number 0) piece, are.0)) refl next))

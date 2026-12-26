@@ -4,12 +4,13 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌/◌, ◌
 from Rattle.aead.specs use seal
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.payload.crate.needs use
-    impl-Opening-finish-returns-goal, impl-Opening-push-loop-rest-preserved-goal, impl-Opening-push-returns-else-open-goal,
-    impl-Opening-push-returns-goal, impl-Opening-push-returns-then-number-goal, impl-Sealing-finish-returns-goal,
+    impl-Opening-finish-returns-goal, impl-Opening-push-loop-rest-preserved-goal, impl-Opening-push-returns-else-open-clause-opens-goal,
+    impl-Opening-push-returns-clause-came-goal,
+    impl-Opening-push-returns-clause-opens-goal, impl-Opening-push-returns-then-number-clause-opens-goal, impl-Sealing-finish-returns-goal,
     impl-Sealing-push-loop-rest-preserved-goal
-from Rattle.payload.specs use IsLeft, IsSealed, Opens, cut, nonce_of, sealed
+from Rattle.payload.specs use HasOpened, IsLeft, IsSealed, Opens, cut, nonce_of, sealed
 from Rattle.payload.specs.Lemmas.Pieces use
-    IsOpenSoFar, cut-short, is_last, last_piece, more_behind, open_ends, open_goes_on, sealed-piece, sealed-wrapped
+    IsOpenSoFar, cut-short, is_last, last_piece, more_behind, open_ends, open_goes_on, opened_next, sealed-piece, sealed-wrapped
 from RattleGenerated.Prelude use Err, Ok
 from native.List use drop, length, length-append, length-drop, length-take_of_le, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -60,8 +61,8 @@ impl-Sealing-finish-returns known =
 
 -- ---- Reading
 
-pub impl-Opening-push-returns-else-open {𝓁} : impl-Opening-push-returns-else-open-goal {𝓁}
-impl-Opening-push-returns-else-open known more content whole =
+pub impl-Opening-push-returns-else-open-clause-opens {𝓁} : impl-Opening-push-returns-else-open-clause-opens-goal {𝓁}
+impl-Opening-push-returns-else-open-clause-opens known more content whole =
     let rest = known.loop-rest.rest.now in
     let key = known.args.self.key in
     let split = split_at rest known.in-Some.field-0.0.now known.in-Some.field-0.1.now 65552
@@ -77,8 +78,8 @@ impl-Opening-push-returns-else-open known more content whole =
       more content
       (subst (λ l. IsSealed key known.args.self.number l content) (sym (append_assoc known.args.self.held known.args.sealed.now more) ∙ ap (λ l. l ++ more) (sym joined)) whole)
 
-pub impl-Opening-push-returns-then-number {𝓁} : impl-Opening-push-returns-then-number-goal {𝓁}
-impl-Opening-push-returns-then-number known more content whole =
+pub impl-Opening-push-returns-then-number-clause-opens {𝓁} : impl-Opening-push-returns-then-number-clause-opens-goal {𝓁}
+impl-Opening-push-returns-then-number-clause-opens known more content whole =
     let rest = known.loop-rest.rest.now in
     let key = known.args.self.key in
     let split = split_at rest known.in-Some.field-0.0.now known.in-Some.field-0.1.now 65552
@@ -109,17 +110,27 @@ impl-Opening-push-loop-rest-preserved known =
     let pushed : known.borrow-extend_from_slice-then-not-is_empty.new ≡ known.loop-rest.content ++ text =
       grind only (with_lists, known.extend_from_slice-then-not-is_empty.ensures.value) ∙ ap (λ l. known.loop-rest.content ++ l) same in
     let next : number + 1 ≡ suc number = omega in
+    let is : seal key (nonce_of number 0) text ≡ front =
+      ap (λ n. seal key n text) (sym nonce) ∙ (known.open-text.ensures.value text).0 known.in-Some-open.is in
     (omega only (known.number.is, known.if-number.is, known.loop-rest.invariant.0),
      subst (λ given. IsOpenSoFar key known.args.self.number known.borrow-extend_from_slice.new given known.number.result after) (sym pushed)
        (subst (λ n. IsOpenSoFar key known.args.self.number known.borrow-extend_from_slice.new (known.loop-rest.content ++ text) n after)
          (sym next ∙ sym known.number.is)
          (open_goes_on key known.args.self.number known.borrow-extend_from_slice.new known.loop-rest.content number rest front after text
            known.loop-rest.invariant.1 split.0 split.1 (grind only (known.is_empty.ensures.value, known.if-not-is_empty.is))
-           (ap (λ n. seal key n text) (sym nonce) ∙ (known.open-text.ensures.value text).0 known.in-Some-open.is)
-           (λ other is. cc only (known.in-Some-open.is, (known.open-text.ensures.value other).1 (ap (λ n. seal key n other) nonce ∙ is))))))
+           is
+           (λ other same. cc only (known.in-Some-open.is, (known.open-text.ensures.value other).1 (ap (λ n. seal key n other) nonce ∙ same))))),
+     λ read before was.
+        subst (λ l. HasOpened key (read ++ known.args.sealed.now) (before ++ l) known.number.result after) (sym pushed)
+          (subst (λ l. HasOpened key (read ++ known.args.sealed.now) l known.number.result after)
+            (append_assoc before known.loop-rest.content text)
+            (subst (λ n. HasOpened key (read ++ known.args.sealed.now) (before ++ known.loop-rest.content ++ text) n after)
+              (sym next ∙ sym known.number.is)
+              (opened_next key (read ++ known.args.sealed.now) (before ++ known.loop-rest.content) number rest front after text
+                (known.loop-rest.invariant.2 read before was) split.0 split.1 is))))
 
-pub impl-Opening-push-returns {𝓁} : impl-Opening-push-returns-goal {𝓁}
-impl-Opening-push-returns known =
+pub impl-Opening-push-returns-clause-opens {𝓁} : impl-Opening-push-returns-clause-opens-goal {𝓁}
+impl-Opening-push-returns-clause-opens known =
     let key = known.args.self.key in
     let first = known.args.self.number in
     let joined : known.borrow-extend_from_slice.new ≡ known.args.self.held ++ known.args.sealed.now =
@@ -133,6 +144,20 @@ impl-Opening-push-returns known =
      λ more rest is.
         subst (λ l. IsSealed key first l (known.loop-rest.content ++ rest)) (whole more)
           (known.loop-rest.invariant.1.1 more rest (subst (λ l. IsSealed key known.loop-rest.number l rest) (left more) is)))
+
+pub impl-Opening-push-returns-clause-came {𝓁} : impl-Opening-push-returns-clause-came-goal {𝓁}
+impl-Opening-push-returns-clause-came known after given read before is was =
+    let key = known.args.self.key in
+    let kept : known.to_vec.result ≡ known.loop-rest.rest.now = grind only (with_lists, known.to_vec.ensures.value) in
+    let held : after.held ≡ known.loop-rest.rest.now = cc only (is, kept) in
+    let number : after.number ≡ known.loop-rest.number = cc only is in
+    let came : given ≡ known.loop-rest.content = cc only is in
+    let all = read ++ known.args.sealed.now in
+    (cc only is,
+     subst (λ l. HasOpened key all (before ++ l) after.number after.held) (sym came)
+       (subst (λ n. HasOpened key all (before ++ known.loop-rest.content) n after.held) (sym number)
+         (subst (HasOpened key all (before ++ known.loop-rest.content) known.loop-rest.number) (sym held)
+           (known.loop-rest.invariant.2 read before was))))
 
 pub impl-Opening-finish-returns {𝓁} : impl-Opening-finish-returns-goal {𝓁}
 impl-Opening-finish-returns known last =

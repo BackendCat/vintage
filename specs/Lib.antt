@@ -88,10 +88,22 @@ abbrev pub Opens : (before : Opener) (part : List ℕ) → Result (Opener × Unf
 Opens before part (Ok (after, given)) = GoesOn (λ more. IsLeft before (part ++ more)) IsLeft (Ok (after, given.bytes))
 Opens before part (Err why) = GoesOn {A = Opener} (λ more. IsLeft before (part ++ more)) IsLeft (Err why)
 
+-- `read` is all that was read of a file, and `given` all that came out of it. This holds for a file too that turns out to be
+-- bad later: nothing comes out before the header was found to be for these identities and unchanged, and then no byte that
+-- isn't in its place in a piece with the right tag.
+abbrev pub HasCome : List Identity → (read given : List ℕ) → State → Type 0
+HasCome identities read given (Front held _) = (given ≡ []) × (read ≡ held)
+HasCome identities read given (Content opening) =
+    (header : Header) × (file_key : List ℕ) × (nonce : List ℕ) × (pieces : List ℕ)
+    × IsHeader header × IsHeaderFor identities header file_key × (length nonce ≡ 16)
+    × (read ≡ whole header ++ (nonce ++ pieces)) × (opening.key ≡ payload_key file_key nonce)
+    × payload.HasOpened opening.key pieces given opening.number opening.held
+
 abbrev pub IsNew : List Identity → (most_work : ℕ) → Opener → Type 0
 IsNew identities most_work opener =
     (opener.identities.now ≡ identities) × (opener.most_work ≡ min most_work 24)
     × ((more content : List ℕ) → IsLeft opener more content ↔ IsReadable identities (min most_work 24) more content)
+    × HasCome identities [] [] opener.state
 
 -- ---- For the parts of the reader
 

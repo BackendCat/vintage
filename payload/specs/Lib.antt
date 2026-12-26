@@ -78,3 +78,21 @@ Opens before payload (Ok (after, given)) =
       → (rest : List ℕ) × (content ≡ given ++ rest) × IsLeft after more rest)
     × ((more rest : List ℕ) → IsLeft after more rest → IsLeft before (payload ++ more) (given ++ rest))
 Opens before payload (Err _) = (more content : List ℕ) → IsLeft before (payload ++ more) content → ⊥
+
+-- ---- What came out, whatever follows
+
+-- Pieces in front of the last one.
+abbrev pub AreWhole : List (List ℕ) → Type 0
+AreWhole [] = Unit {0}
+AreWhole (piece ∷ rest) = (length piece ≡ 65536) × AreWhole rest
+
+abbrev pub sealed_on : (key : List ℕ) (number : ℕ) → List (List ℕ) → List ℕ
+sealed_on key number [] = []
+sealed_on key number (piece ∷ rest) = seal key (nonce_of number 0) piece ++ sealed_on key (suc number) rest
+
+-- `read` is all that was read, `given` all that came out of it, and `held` the end that was not opened yet. This holds for
+-- a payload too that turns out to be bad later: no byte comes out that isn't in its place in a piece with the right tag.
+abbrev pub HasOpened : (key read given : List ℕ) (number : ℕ) (held : List ℕ) → Type 0
+HasOpened key read given number held =
+    (pieces : List (List ℕ)) × AreWhole pieces × (number ≡ length pieces) × (given ≡ joined pieces)
+    × (read ≡ sealed_on key 0 pieces ++ held)
