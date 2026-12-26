@@ -1,0 +1,11 @@
+Refused: `payload_key` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -26,5 +26,5 @@
+ fn payload_key(file_key: &[u8; 16], nonce: &[u8; 16]) -> [u8; 32]
+     ensures { result ≡ specs.payload_key file_key.now nonce.now }
+ {
+-    recipients::hkdf(file_key, nonce, b"payload")
++    recipients::hkdf(file_key, nonce, b"payloae")
+ }

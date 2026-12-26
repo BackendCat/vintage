@@ -1,0 +1,12 @@
+Refused: (omega only (known.wrapping_add-number.ensures.value)) in
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -41,7 +41,7 @@
+         let mut rest = held.as_slice();
+         while let Some((piece, after)) = rest.split_at_checked(PIECE) && !after.is_empty() {
+             sealed.extend_from_slice(&seal(&key, &nonce(number, false), piece));
+-            number = number.wrapping_add(1);
++            number = number.wrapping_add(2);
+             rest = after;
+         }
+         (Sealing { key, number, held: rest.to_vec() }, sealed)

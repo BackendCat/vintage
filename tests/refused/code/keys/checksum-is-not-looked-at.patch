@@ -1,0 +1,13 @@
+Refused: `read` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -42,7 +42,7 @@
+     ensures { (key : _) → (result ≡ Some key) ↔ (specs.AreBytes key × (given.now ≡ specs.text prefix.now key)) }
+ {
+     let key = parsed(prefix.len(), given);
+-    if text(prefix, &key).as_slice() == given { Some(key) } else { None }
++    if true { Some(key) } else { None }
+ }
+ 
+ /// The key, if `secret_text` wrote `given` with this prefix.

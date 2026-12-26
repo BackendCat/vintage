@@ -1,0 +1,12 @@
+Refused: subst Answer (sym way.value-is) (λ _ other is.
+--- a/src/opening.rt
++++ b/src/opening.rt
+@@ -216,7 +216,7 @@
+     }
+     match file_key(identities, &header.stanzas) {
+         Unwrapped::Key(key) if is_same(&code(&key, &head(&header.stanzas)), &header.code) => Ok(key),
+-        Unwrapped::Key(_) => Err(Refused::ChangedHeader),
++        Unwrapped::Key(key) => Ok(key),
+         Unwrapped::NotOurs => Err(Refused::NotForUs),
+         Unwrapped::Weak => Err(Refused::WeakShare),
+     }

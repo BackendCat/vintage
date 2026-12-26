@@ -1,0 +1,13 @@
+Refused: `only_argument` has goals that its tactic doesn't prove
+Refused: goal copy_from_slice-allowed
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -147,7 +147,7 @@
+         return None;
+     }
+     let bytes = from_base64(symbols)?;
+-    if bytes.len() != LENGTH {
++    if bytes.len() < LENGTH {
+         return None;
+     }
+     let mut argument = [0; LENGTH];

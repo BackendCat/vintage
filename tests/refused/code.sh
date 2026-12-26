@@ -1,0 +1,54 @@
+#!/bin/bash
+# Applies each patch of `code/PACKAGE/` to a copy of that package, and passes only if the proved build refuses it with
+# every text that the patch names behind `Refused:`. The copy as it is has to build, or a refusal would say nothing.
+# Usage: tests/refused/code.sh [PACKAGE..]. `code/vintage/` is for the package at the top.
+# RATTLE_BUILD is the command that builds a label, and MODULE goes before the label if another workspace builds it.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+build=${RATTLE_BUILD:-bazel build --noshow_progress}
+patches=tests/refused/code
+work=tests/refused/work
+log=$(mktemp)
+trap 'rm -rf "$log" "${work:?}"' EXIT
+
+copy() {
+  rm -rf "${work:?}"
+  mkdir "$work"
+  if [ "$1" = vintage ]; then
+    cp -r src specs lemmas proofs BUILD.bazel "$work"
+  else
+    cp -r "$1/." "$work"
+  fi
+}
+
+builds() { $build "${MODULE:-}//$work:$(basename "$1")" > "$log" 2>&1; }
+
+if [ $# = 0 ]; then
+  mapfile -t packages < <(cd $patches && find . -name '*.patch' -printf '%P\n' | xargs dirname | sort -u)
+  set -- "${packages[@]}"
+fi
+failed=0
+count=0
+for package in "$@"; do
+  copy "$package"
+  builds "$package" || { cat "$log" >&2; echo "$package doesn't build without a patch" >&2; exit 1; }
+
+  for patch in "$patches/$package"/*.patch; do
+    count=$((count + 1))
+    copy "$package"
+    patch --quiet -d "$work" -p1 < "$patch"
+    if builds "$package"; then
+      echo "accepted: $patch" >&2
+      failed=1
+      continue
+    fi
+    texts=$(sed -n 's/^Refused: //p' "$patch")
+    [ -n "$texts" ] || { echo "$patch names no refusal" >&2; failed=1; }
+    while read -r text; do
+      grep -qF -- "$text" "$log" || { cat "$log" >&2; echo "$patch: refused, but not with: $text" >&2; failed=1; }
+    done <<< "$texts"
+  done
+done
+[ "$failed" = 0 ] && echo "all $count patches are refused where they say"
+exit "$failed"

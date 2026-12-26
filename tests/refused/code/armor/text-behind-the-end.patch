@@ -1,0 +1,14 @@
+Refused: `more_space` has goals that its tactic doesn't prove
+Refused: goal loop-byte-preserved
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -166,9 +166,6 @@
+     ensures { (more : ℕ) → (result ≡ Some more) ↔ (specs.AreSpaces line.now × (more ≡ space + length line.now + 1) × (more ≤ 1024)) }
+ {
+     for &byte in line {
+-        if !is_space(byte) {
+-            return None;
+-        }
+     }
+     let more = space.saturating_add(line.len()).saturating_add(1);
+     if more > MOST_SPACE { None } else { Some(more) }

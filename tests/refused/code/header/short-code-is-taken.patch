@@ -1,0 +1,12 @@
+Refused: broken_end known.args.text.now known.loop-rest.stanzas rest symbols after known.loop-rest.invariant split.1 split.0
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -85,7 +85,7 @@
+             [b'-', b'-', b'-', b' ', symbols @ ..] => {
+                 let Some(code) = from_base64(symbols) else { return Err(Fault::Broken) };
+                 if stanzas.is_empty() || code.len() != 32 {
+-                    return Err(Fault::Broken);
++                    return Ok((Header { stanzas, code }, after));
+                 }
+                 return Ok((Header { stanzas, code }, after));
+             }

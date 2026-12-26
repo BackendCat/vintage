@@ -1,0 +1,12 @@
+Refused: (λ opened. absurd cc,
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -26,7 +26,7 @@
+     }
+     let (hidden, given) = sealed.split_at(sealed.len() - 16);
+     if !is_same(&tag(key, nonce, hidden), given) {
+-        return None;
++        return Some(hidden.to_vec());
+     }
+     Some(chacha20(key, 1, nonce, hidden))
+ }

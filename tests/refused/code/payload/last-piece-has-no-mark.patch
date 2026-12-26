@@ -1,0 +1,12 @@
+Refused: ∙ ap (sealed it.key it.number)
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -51,7 +51,7 @@
+     pub fn finish(self) -> Vec<u8>
+         ensures { result ≡ specs.to_seal self [] }
+     {
+-        seal(&self.key, &nonce(self.number, true), &self.held)
++        seal(&self.key, &nonce(self.number, false), &self.held)
+     }
+ }
+ 

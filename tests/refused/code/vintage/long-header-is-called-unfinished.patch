@@ -1,0 +1,13 @@
+Refused: `opening-begin` has goals that its tactic doesn't prove
+Refused: goal returns-then-len-gt2097152-clause-begins
+--- a/src/opening.rt
++++ b/src/opening.rt
+@@ -191,7 +191,7 @@
+         return Ok(None);
+     }
+     if text.len() - rest.len() > LONGEST_HEADER {
+-        return Err(Refused::LongHeader);
++        return Ok(None);
+     }
+     let file_key = key_of(identities, most_work, &header)?;
+     let mut nonce = [0; 16];

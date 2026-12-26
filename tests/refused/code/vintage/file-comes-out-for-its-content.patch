@@ -1,0 +1,12 @@
+Refused: (both (same_answer (content ++ end) last _ (way.value-is ∙ (λ i. Ok (joined i))))
+--- a/src/opening.rt
++++ b/src/opening.rt
+@@ -100,7 +100,7 @@
+             State::Front { held, .. } => {
+                 let Some((opening, mut content)) = begin(identities, most_work, &held)? else { return Err(Refused::Cut) };
+                 content.extend_from_slice(&last_content(opening)?);
+-                Ok(content)
++                Ok(held)
+             }
+         }
+     }

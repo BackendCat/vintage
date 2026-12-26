@@ -1,0 +1,12 @@
+Refused: known.element-state.value known.element-start.value known.element-state.is known.element-start.is
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -54,7 +54,7 @@
+     }
+ 
+     for i in 0..16 {
+-        state[i] = state[i].wrapping_add(start[i]);
++        state[i] = state[i].wrapping_add(start[0]);
+     }
+     state
+ }

@@ -1,0 +1,13 @@
+Refused: `is_printable` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -128,7 +128,7 @@
+ fn is_printable(byte: u8) -> bool
+     ensures { (result ≡ true) ↔ ((33 ≤ byte) × (byte ≤ 126)) }
+ {
+-    33 <= byte && byte <= 126
++    33 <= byte
+ }
+ 
+ /// The body in front of the text, and what follows its last line.

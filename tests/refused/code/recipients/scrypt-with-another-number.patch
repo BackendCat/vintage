@@ -1,0 +1,12 @@
+Refused: ∙ (λ i. scrypt known.args.passphrase.now (salt i) (rounds i) 8 1 32)
+--- a/src/passphrase.rt
++++ b/src/passphrase.rt
+@@ -46,7 +46,7 @@
+     labelled.extend_from_slice(b"age-encryption.org/v1/scrypt");
+     labelled.extend_from_slice(&salt.bytes);
+     let mut key = [0; 32];
+-    key.copy_from_slice(&scrypt(passphrase, &labelled, 1 << salt.work, 8, 1, 32));
++    key.copy_from_slice(&scrypt(passphrase, &labelled, 1 << salt.work, 8, 2, 32));
+     key
+ }
+ 

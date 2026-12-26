@@ -1,0 +1,12 @@
+Refused: (one_more known.args.left.now known.args.right.now known.loop-i.i known.element-left.value known.element-right.value
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -55,7 +55,7 @@
+ {
+     let mut difference = 0;
+     for i in 0..left.len() {
+-        difference |= left[i] ^ right[i];
++        difference = left[i] ^ right[i];
+     }
+     difference == 0
+ }

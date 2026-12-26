@@ -1,0 +1,13 @@
+Refused: `low_half` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -128,7 +128,7 @@
+ {
+     // The number is at least the prime just if five more reach 2^130. Then five more are also what the prime less leaves
+     // of the lowest bits.
+-    let over = (sum.2 + ((sum.1 + ((sum.0 + 5) >> 44)) >> 44)) >> 42;
++    let over = (sum.2 + ((sum.1 + (sum.0 >> 44)) >> 44)) >> 42;
+     let whole = (sum.0 as u128) + ((sum.1 as u128) << 44);
+     whole.wrapping_add((sum.2 as u128) << 88).wrapping_add((over * 5) as u128)
+ }

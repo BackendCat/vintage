@@ -1,0 +1,13 @@
+Refused: `opening-key_of` has goals that its tactic doesn't prove
+Refused: goal returns-then-not-are_allowed
+--- a/src/opening.rt
++++ b/src/opening.rt
+@@ -209,7 +209,7 @@
+     ensures { specs.HasKey identities.now most_work header.now result }
+ {
+     if !are_allowed(&header.stanzas) {
+-        return Err(Refused::Header);
++        return Ok([0; 16]);
+     }
+     if let Some(work) = work_beyond(most_work, &header.stanzas) {
+         return Err(Refused::TooCostly(work));

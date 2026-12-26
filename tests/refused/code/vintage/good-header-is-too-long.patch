@@ -1,0 +1,12 @@
+Refused: grind only (known.is_long.is, known.if-is_long-then-is_long.is, known.len.ensures.value, ap length text) in
+--- a/src/opening.rt
++++ b/src/opening.rt
+@@ -130,7 +130,7 @@
+     ensures came { (state given : _) → result ≡ Ok (state, given) → specs.HasCome identities.now held given state }
+ {
+     // Without this, a long header that comes in small parts would be read again for each of them.
+-    let is_long = held.len() > LONGEST_HEADER + 16;
++    let is_long = held.len() > LONGEST_HEADER;
+     let end = find_end(&held, searched);
+     if end.is_some() || is_long {
+         if let Some((opening, content)) = begin(identities, most_work, &held)? {

@@ -1,0 +1,12 @@
+Refused: (known.open-text.ensures.value piece).1 (ap (λ n. seal key n piece) known.nonce.ensures.value ∙ is))))
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -101,7 +101,7 @@
+         let mut content = Vec::with_capacity(held.len());
+         let mut rest = held.as_slice();
+         while let Some((piece, after)) = rest.split_at_checked(SEALED) && !after.is_empty() {
+-            let Some(text) = open(&key, &nonce(number, false), piece) else {
++            let Some(text) = open(&key, &nonce(number, true), piece) else {
+                 let was_last = open(&key, &nonce(number, true), piece).is_some();
+                 return Err(if was_last { Fault::Longer } else { Fault::Damaged });
+             };

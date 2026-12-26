@@ -1,0 +1,13 @@
+Refused: `file_key` has goals that its tactic doesn't prove
+Refused: goal in_bounds-identities
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -41,7 +41,7 @@
+     ensures { specs.Finds (specs.IsKeyFor identities.now stanzas.now) (specs.NoneOpens identities.now stanzas.now) result }
+ {
+     for identity in identities {
+-        let unwrapped = unwrap_any(identity, stanzas);
++        let unwrapped = unwrap_any(&identities[0], stanzas);
+         if !matches!(unwrapped, Unwrapped::NotOurs) {
+             return unwrapped;
+         }

@@ -1,0 +1,12 @@
+Refused: grind only (with_lists, known.extend_from_slice-in-Some.ensures.value) ∙ ap (λ l. known.loop-rest.text ++ l) front in
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -55,7 +55,7 @@
+     let symbols = to_base64(&stanza.body);
+     let mut rest = symbols.as_bytes();
+     while let Some((line, after)) = rest.split_at_checked(64) {
+-        text.extend_from_slice(line);
++        text.extend_from_slice(rest);
+         text.push(b'\n');
+         rest = after;
+     }

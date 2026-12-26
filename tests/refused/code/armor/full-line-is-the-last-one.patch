@@ -1,0 +1,12 @@
+Refused: (read.0, grind only (full.if-len-eq48.is, way.len-in-Inside.ensures.value), ends_so)
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -154,7 +154,7 @@
+             if piece.is_empty() || piece.len() > LINE {
+                 return None;
+             }
+-            Some((if piece.len() == LINE { Place::Inside } else { Place::AtEnd }, piece))
++            Some((if piece.len() == LINE { Place::AtEnd } else { Place::Inside }, piece))
+         }
+         Place::AtEnd => if content == END.as_slice() { Some((Place::Behind(0), Vec::new())) } else { None },
+         Place::Behind(space) => Some((Place::Behind(more_space(space, line)?), Vec::new())),

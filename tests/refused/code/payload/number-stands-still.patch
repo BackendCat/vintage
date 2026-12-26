@@ -1,0 +1,12 @@
+Refused: (sym next ∙ sym known.number.is)
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -109,7 +109,7 @@
+                 return Err(Fault::Longer);
+             }
+             content.extend_from_slice(&text);
+-            number += 1;
++            number += 0;
+             rest = after;
+         }
+         Ok((Opening { key, number, held: rest.to_vec() }, content))

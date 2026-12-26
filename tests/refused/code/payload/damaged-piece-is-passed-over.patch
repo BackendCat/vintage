@@ -1,0 +1,13 @@
+Refused: `impl-Opening-push` has goals that its tactic doesn't prove
+Refused: goal returns-else-open-clause-came
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -103,7 +103,7 @@
+         while let Some((piece, after)) = rest.split_at_checked(SEALED) && !after.is_empty() {
+             let Some(text) = open(&key, &nonce(number, false), piece) else {
+                 let was_last = open(&key, &nonce(number, true), piece).is_some();
+-                return Err(if was_last { Fault::Longer } else { Fault::Damaged });
++                return if was_last { Err(Fault::Longer) } else { Ok((Opening { key, number, held: Vec::new() }, content)) };
+             };
+             if number + 1 == NUMBERS {
+                 return Err(Fault::Longer);

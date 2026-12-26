@@ -1,0 +1,13 @@
+Refused: `opening-impl-Opener-a-finish` has goals that its tactic doesn't prove
+Refused: goal returns-else-begin
+--- a/src/opening.rt
++++ b/src/opening.rt
+@@ -98,7 +98,7 @@
+         match state {
+             State::Content(opening) => last_content(opening),
+             State::Front { held, .. } => {
+-                let Some((opening, mut content)) = begin(identities, most_work, &held)? else { return Err(Refused::Cut) };
++                let Some((opening, mut content)) = begin(identities, most_work, &held)? else { return Ok(Vec::new()) };
+                 content.extend_from_slice(&last_content(opening)?);
+                 Ok(content)
+             }

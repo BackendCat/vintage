@@ -1,0 +1,12 @@
+Refused: one has `combined known.args.key.now known.args.nonce.now known.args.text.now 1
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -11,7 +11,7 @@
+ pub fn seal(key: &[u8; 32], nonce: &[u8; 12], text: &[u8]) -> Vec<u8>
+     ensures { result ≡ specs.seal key.now nonce.now text.now }
+ {
+-    let mut sealed = chacha20(key, 1, nonce, text);
++    let mut sealed = chacha20(key, 0, nonce, text);
+     let tag = tag(key, nonce, &sealed);
+     sealed.extend_from_slice(&tag);
+     sealed

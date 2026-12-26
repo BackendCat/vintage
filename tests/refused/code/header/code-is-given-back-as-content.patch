@@ -1,0 +1,12 @@
+Refused: sym known.len.ensures.value ∙ known.if-len-ne32.is, read.0), ends.0, ends.1)
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -87,7 +87,7 @@
+                 if stanzas.is_empty() || code.len() != 32 {
+                     return Err(Fault::Broken);
+                 }
+-                return Ok((Header { stanzas, code }, after));
++                return Ok((Header { stanzas, code }, rest));
+             }
+             _ => return Err(Fault::Broken),
+         }

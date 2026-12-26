@@ -1,0 +1,12 @@
+Refused: (omega only (known.number.is, known.if-number.is, known.loop-rest.invariant.0),
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -13,7 +13,7 @@
+ /// The same with its tag.
+ const SEALED: usize = PIECE + 16;
+ /// The number of a piece has 88 bits.
+-const NUMBERS: u128 = 1 << 88;
++const NUMBERS: u128 = 1 << 89;
+ 
+ /// Seals what is given to it part by part.
+ #[derive(Drop)]

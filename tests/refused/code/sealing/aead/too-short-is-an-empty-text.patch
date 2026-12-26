@@ -1,0 +1,12 @@
+Refused: (λ opened. absurd cc,
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -22,7 +22,7 @@
+     ensures { (text : _) → (result ≡ Some text) ↔ (specs.seal key.now nonce.now text ≡ sealed.now) }
+ {
+     if sealed.len() < 16 {
+-        return None;
++        return Some(Vec::new());
+     }
+     let (hidden, given) = sealed.split_at(sealed.len() - 16);
+     if !is_same(&tag(key, nonce, hidden), given) {

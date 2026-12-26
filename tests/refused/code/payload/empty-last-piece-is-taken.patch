@@ -1,0 +1,12 @@
+Refused: ((λ is. absurd (cc only (way.value-2-is, is))),
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -121,7 +121,7 @@
+     {
+         match open(&self.key, &nonce(self.number, true), &self.held) {
+             Some(last) if !last.is_empty() || self.number == 0 => Ok(last),
+-            Some(_) => Err(Fault::Damaged),
++            Some(last) => Ok(last),
+             None => {
+                 let goes_on = open(&self.key, &nonce(self.number, false), &self.held).is_some();
+                 Err(if goes_on || self.held.is_empty() { Fault::Cut } else { Fault::Damaged })

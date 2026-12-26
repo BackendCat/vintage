@@ -1,0 +1,13 @@
+Refused: `sealing-back` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/sealing.rt
++++ b/src/sealing.rt
+@@ -169,7 +169,7 @@
+     ensures { result ≡ drop 16 secret.now }
+ {
+     let mut back = [0; 16];
+-    back.copy_from_slice(&secret[16..]);
++    back.copy_from_slice(&secret[..16]);
+     back
+ }
+ 

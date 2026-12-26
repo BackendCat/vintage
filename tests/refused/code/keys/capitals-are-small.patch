@@ -1,0 +1,13 @@
+Refused: `secret_text` has goals that its tactic doesn't prove
+Refused: goal loop-letter-preserved
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -32,7 +32,7 @@
+     let small = text(prefix, key);
+     let mut capitals = Vec::with_capacity(small.len());
+     for &letter in &small {
+-        capitals.push(letter.to_ascii_uppercase());
++        capitals.push(letter);
+     }
+     capitals
+ }

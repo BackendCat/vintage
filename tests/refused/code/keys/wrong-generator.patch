@@ -1,0 +1,12 @@
+Refused: | inl way ↦ inl (grind only (way.if-top-eq1-2.is), way.next-is ∙ way.next-2.is)
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -225,7 +225,7 @@
+         next ^= 0x3b6a_57b2;
+     }
+     if top / 2 % 2 == 1 {
+-        next ^= 0x2650_8e6d;
++        next ^= 0x2650_8e6c;
+     }
+     if top / 4 % 2 == 1 {
+         next ^= 0x1ea1_19fa;

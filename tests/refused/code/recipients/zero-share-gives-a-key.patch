@@ -1,0 +1,13 @@
+Refused: `secret-impl-Secret-unwrap` has goals that its tactic doesn't prove
+Refused: goal returns-then-not-ecdh
+--- a/src/secret.rt
++++ b/src/secret.rt
+@@ -33,7 +33,7 @@
+         let Some(share) = share_of(stanza) else { return Unwrapped::NotOurs };
+         let mut shared = [0; 32];
+         if !ecdh(&mut shared, &self.secret, &share) {
+-            return Unwrapped::Weak;
++            return Unwrapped::Key([0; 16]);
+         }
+         match unwrap_body(&wrapping_key(&shared, &share, &self.public), &NO_NONCE, &stanza.body) {
+             Some(key) => Unwrapped::Key(key),

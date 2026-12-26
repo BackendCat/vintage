@@ -1,0 +1,13 @@
+Refused: `absorb` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -94,7 +94,7 @@
+     prove! { specs.AreSmallProducts (sum.0 + block.0) (sum.1 + block.1) (sum.2 + block.2) by };
+ 
+     // 2^132 is 20 modulo the prime.
+-    let folded = (r.1 * 20, r.2 * 20);
++    let folded = (r.1 * 5, r.2 * 20);
+ 
+     let low = a.0 * r.0 + a.1 * folded.1 + a.2 * folded.0;
+     let middle = a.0 * r.1 + a.1 * r.0 + a.2 * folded.1;

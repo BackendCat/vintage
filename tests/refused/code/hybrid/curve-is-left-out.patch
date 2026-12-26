@@ -1,0 +1,13 @@
+Refused: `combined` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -101,7 +101,7 @@
+ {
+     let mut all = Vec::with_capacity(134);
+     all.extend_from_slice(from_lattice);
+-    all.extend_from_slice(from_curve);
++    all.extend_from_slice(from_lattice);
+     all.extend_from_slice(share);
+     all.extend_from_slice(public);
+     all.extend_from_slice(b"\\.//^\\");

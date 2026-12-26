@@ -1,0 +1,12 @@
+Refused: | inl way ↦ absurd (cc only (way.value-is, is))
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -174,7 +174,7 @@
+     ensures complete { (bytes : _) → specs.AreBytes bytes → symbols.now ≡ specs.to_base64 bytes → result ≡ Some bytes }
+ {
+     match symbols {
+-        [.., b'='] => None,
++        [.., b'='] => Some(Vec::new()),
+         _ => from_base64_bytes(symbols),
+     }
+ }

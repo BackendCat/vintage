@@ -1,0 +1,12 @@
+Refused: ∙ way.deref-then-not-is_empty.ensures.value ∙ way.padded.ensures.value ∙ ap padded way.deref.ensures.value in
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -52,7 +52,7 @@
+     {
+         let mut text = Vec::new();
+         if !self.held.is_empty() {
+-            text.extend_from_slice(&padded(&self.held));
++            text.extend_from_slice(&padded(&self.held[1..]));
+             text.push(b'\n');
+         }
+         text.extend_from_slice(&END);

@@ -1,0 +1,13 @@
+Refused: `secret-wrapping_key` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/secret.rt
++++ b/src/secret.rt
+@@ -71,7 +71,7 @@
+ {
+     let mut salt = [0; 64];
+     salt[..32].copy_from_slice(share);
+-    salt[32..].copy_from_slice(public);
++    salt[32..].copy_from_slice(share);
+     hkdf(shared, &salt, b"age-encryption.org/v1/X25519")
+ }
+ 

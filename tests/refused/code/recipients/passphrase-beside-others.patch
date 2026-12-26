@@ -1,0 +1,13 @@
+Refused: `are_allowed` has goals that its tactic doesn't prove
+Refused: goal loop-stanza-preserved
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -93,7 +93,7 @@
+     ensures { (result ≡ true) ↔ specs.AreAllowed (length stanzas.now) stanzas.now }
+ {
+     for stanza in stanzas {
+-        if !is_allowed(stanza, stanzas.len() == 1) {
++        if !is_allowed(stanza, stanzas.len() >= 1) {
+             return false;
+         }
+     }

@@ -1,0 +1,12 @@
+Refused: grind only (with_lists, known.extend_from_slice.ensures.value) in
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -142,7 +142,7 @@
+         if line.len() > 64 {
+             return Err(Fault::Broken);
+         }
+-        symbols.extend_from_slice(line);
++        symbols.extend_from_slice(rest);
+         rest = after;
+         if line.len() < 64 {
+             break;

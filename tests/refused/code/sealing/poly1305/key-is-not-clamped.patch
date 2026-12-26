@@ -1,0 +1,13 @@
+Refused: `multiplier` has goals that its tactic doesn't prove
+Refused: goal returns
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -62,7 +62,7 @@
+     ensures small { specs.IsMultiplier result }
+     ensures value { specs.number result ≡ specs.clamped (low + 2 ^ 64 * high) }
+ {
+-    in_limbs(low & 0x0fff_fffc_0fff_ffff, high & 0x0fff_fffc_0fff_fffc, 0)
++    in_limbs(low & 0x0fff_ffff_0fff_ffff, high & 0x0fff_fffc_0fff_fffc, 0)
+ }
+ 
+ /// Cuts `low + 2^64 * high + 2^128 * top` into limbs.

@@ -1,0 +1,12 @@
+Refused: | inl yes_way ↦ yes_way.value-is
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -124,7 +124,7 @@
+     {
+         let Reader { place, held } = self;
+         if held.is_empty() {
+-            return if matches!(place, Place::Behind(_)) { Ok(()) } else { Err(Fault::Cut) };
++            return if matches!(place, Place::Behind(_)) { Err(Fault::Cut) } else { Ok(()) };
+         }
+         match read_line(place, &held) {
+             Some((Place::Behind(_), _)) => Ok(()),

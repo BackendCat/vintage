@@ -1,0 +1,12 @@
+Refused: subst (IsWhy recipients) {x = TooMany} (cc only is) (known.index.result.now, known.front.result, header, wraps.0, long)
+--- a/src/sealing.rt
++++ b/src/sealing.rt
+@@ -126,7 +126,7 @@
+     start.extend_from_slice(to_base64(&code).as_bytes());
+     start.push(b'\n');
+     if start.len() > LONGEST_HEADER {
+-        return Err(CannotEncrypt::TooMany);
++        return Err(CannotEncrypt::NobodyToOpenIt);
+     }
+     start.extend_from_slice(&nonce);
+     Ok((Sealer { pieces: Sealing::new(payload_key(&file_key, &nonce)) }, start))

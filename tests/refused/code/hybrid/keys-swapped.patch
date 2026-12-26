@@ -1,0 +1,12 @@
+Refused: ∙ ap (λ s. KeyGen_internal ML_KEM_768 (take 32 s) (drop 32 s)) front
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -48,7 +48,7 @@
+         curve.copy_from_slice(&expanded[64..]);
+         let mut lattice_public = [0; LATTICE_PUBLIC];
+         let mut lattice = [0; 2400];
+-        generate_768(&lattice_seed, &mut lattice_public, &mut lattice);
++        generate_768(&[0; 64], &mut lattice_public, &mut lattice);
+         let public = joined(&lattice_public, &on_curve(&curve));
+         Secret { seed, lattice, curve, public }
+     }

@@ -1,0 +1,13 @@
+Refused: `sealing-for_keys` has goals that its tactic doesn't prove
+Refused: goal returns-else-wrap_for_key-clause-wrapped
+--- a/src/sealing.rt
++++ b/src/sealing.rt
+@@ -186,7 +186,7 @@
+     }
+     let mut stanzas = Vec::with_capacity(keys.len());
+     for i in 0..keys.len() {
+-        let Some(stanza) = wrap_for_key(&keys[i], &drawn[i], file_key) else { return Err(CannotEncrypt::WeakKey(i)) };
++        let Some(stanza) = wrap_for_key(&keys[i], &drawn[i], file_key) else { return Ok(stanzas) };
+         stanzas.push(stanza);
+     }
+     Ok(stanzas)

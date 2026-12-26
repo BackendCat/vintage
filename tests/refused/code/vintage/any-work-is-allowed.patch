@@ -1,0 +1,13 @@
+Refused: `opening-impl-Opener-a-new` has goals that its tactic doesn't prove
+Refused: goal invariant_of-result
+--- a/src/opening.rt
++++ b/src/opening.rt
+@@ -63,7 +63,7 @@
+         ensures { specs.IsNew identities.now most_work result }
+     {
+         let state = State::Front { held: Vec::new(), searched: 0 };
+-        Opener { identities, most_work: most_work.min(HIGHEST_WORK), state }
++        Opener { identities, most_work, state }
+     }
+ 
+     /// The next part of the content, as far as it is sure. After a refusal nothing that follows could make the file good.
