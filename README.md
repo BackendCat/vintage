@@ -1,6 +1,6 @@
 # vintage
 
-Encrypts files in the format of [age](https://age-encryption.org), in [Rattle](https://github.com/anthropics/rattle): a terminal program and a library. **What the library encrypts with a passphrase opens again byte for byte, at any length, and it takes a file for whole only after every part, from the first line to the end, was checked with the key. That is proved.**
+Encrypts files in the format of [age](https://age-encryption.org), in [Rattle](https://github.com/anthropics/rattle): a terminal program and a library. **What the library encrypts with a passphrase opens again byte for byte, at any length below 2^104 bytes, and it takes a file for whole only after every part, from the first line to the end, was checked with the key. That is proved.**
 
 [![proved build](https://github.com/BackendCat/vintage/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/vintage/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
@@ -12,10 +12,9 @@ Encrypts files in the format of [age](https://age-encryption.org), in [Rattle](h
 
 **A file encrypted to your public key can come from anybody.** That it opens doesn't say who made it.
 
-Not made or endorsed by the authors of age. Files go both ways between this program, age and [rage](https://github.com/str4d/rage).
+Not made or endorsed by the authors of age. Files go both ways between this program, age and [rage](https://github.com/str4d/rage), tested with age 1.4.0 and rage 0.13.0.
 
-**Which one?** For daily work take age: far more people use it, it is faster, and it has more systems, plugins and SSH keys.
-Take this for a second reader and writer of the same files whose handling of the format is proved, or for a library in Rattle.
+**Which one?** For daily work take age: far more people use it, it is faster, and it has more systems, plugins and SSH keys. Take this for a second reader and writer whose handling of the format is proved, or for a library in Rattle.
 
 ## Example
 
@@ -29,28 +28,38 @@ $ head -c 200 notes.age | vintage --decrypt -i key.txt
 vintage: the end is missing: the file was cut
 ```
 
+**It encrypts the bytes it gets.** If the program in front of it fails, the pipe just ends, and half a backup becomes a valid file. So:
+
+```sh
+set -eo pipefail
+make-backup > new                                # stops here if it fails
+vintage -R backup.pub -o new.age new             # a new name, not the old backup
+vintage -d -i copy-of-key.txt new.age | cmp - new
+mv new.age backup.age                            # only now drop the old one
+```
+
 | Call | |
 |---|---|
 | `vintage -r age1pq1... -o FILE.age FILE` | Encrypts to a public key. `-R PATH` takes a file of them, and both can be repeated. |
-| `vintage.sh -p -o FILE.age FILE` | Encrypts with a passphrase. [vintage.sh](programs/vintage_cli/vintage.sh) hides what you type. |
+| `vintage.sh -p -o FILE.age FILE` | Encrypts with a passphrase, and nobody else can open it. [vintage.sh](programs/vintage_cli/vintage.sh) hides what you type. |
 | `vintage -d -i key.txt -o FILE FILE.age` | Decrypts. Without `-i`, `vintage.sh -d` asks for the passphrase. |
 | `vintage keygen -y key.txt` | Prints the public key. |
 
 `-a` writes text for mail. `--help` has the rest. Options are those of age and age-keygen 1.4.0, without `-j` for plugins.
 
-- **With `-o`,** nothing appears under that name until all was checked, and an old file stays until then. A decrypted file is for you alone, unless it replaces one.
-- **To a pipe,** each piece of 64 KiB goes out once it was checked, and the end can still be missing. So look at the status:
+- **With `-o`,** an old file stays until all was checked. A new decrypted file is for you alone.
+- **To a pipe,** each piece of 64 KiB goes out once it was checked, and the end can be missing. So look at the status:
 
 | Status | |
 |---|---|
 | 0 | Done. |
-| 1 | Refused, and nothing came out. |
-| 2 | The call is wrong, and nothing was done. |
-| 3 | Something came out, but it is not whole. Throw it away. |
+| 1 | It failed, and nothing came out, unless the message says that the file is there. |
+| 2 | The call is wrong, and nothing was written. |
+| 3 | What came out may not be whole. Throw it away. |
 
-If a signal ended it, as when memory runs out, use nothing of what came.
+If a signal ended it, use nothing of what came.
 
-**Keys are post-quantum by default,** as in age 1.4: MLKEM768-X25519. Such a public key has 1959 letters, and age before 1.3 doesn't know it. `keygen -pq=false` makes a short, old one, with a warning at each use.
+**Keys are post-quantum by default,** as in age 1.4: MLKEM768-X25519. Such a public key has 1959 letters, and age before 1.3 doesn't know it. `keygen -pq=false` makes a short, old one.
 
 ## The library
 
@@ -76,7 +85,7 @@ fn open_by_parts<'a>(
 }
 ```
 
-`encrypt` and `decrypt` take a file as a whole, `Sealer` and `Opener` in parts. Neither of these two can be dropped: a program that forgets to `finish` a file, or to ask whether it was whole, doesn't compile. A crash can leave secrets in a core file, so call `prctl_set_dumpable(4, 0)` first, as the program does.
+`encrypt` and `decrypt` take a file as a whole, `Sealer` and `Opener` in parts. A program that neither says `finish` nor `abandon` doesn't compile. Save the bytes that `finish` returns too, and look whether each write worked. A crash can leave secrets in a core file, so call `prctl_set_dumpable(4, 0)` first, as the program does.
 
 ## Install
 
@@ -132,9 +141,9 @@ Then put `"@vintage//:vintage"` in your `deps`.
 
 In a build with proofs, AnTT checks without axioms or gaps that:
 
-- **A round trip gives the content back,** in whatever parts it comes. With a passphrase, this needs only that `most_work` is at least the `work` it was made with. With a key, it needs that both sides compute the same shared secret. For X25519 that is true but not proved here. For ML-KEM it fails once in 2^164.8 files, which are then refused.
+- **A round trip gives the content back,** in whatever parts it comes. With a passphrase, this needs only that `most_work` is at least the `work` it was made with. With a key, it needs that both sides compute the same shared secret, and that no part in front of yours opens with your key. The first is true for X25519 but not proved here, and fails for ML-KEM once in 2^164.8 files.
 - **`decrypt` gives a content exactly if the file is valid and has this content.** [specs](specs/Lib.antt) says what valid means.
-- **What comes out early is the beginning of the content,** also of a file that turns out bad.
+- **What comes out early is the beginning of the content,** also of a bad file.
 - **Each secret that is drawn goes to one place,** so no key meets a nonce twice while the system's random bytes don't repeat.
 - **No input makes it panic,** short of too little memory.
 
@@ -143,11 +152,11 @@ What the terminal program does with files and the screen is tested, not proved. 
 ## Limits
 
 - **At most 1024 recipients** for a file, since age reads no more.
-- **Stricter than age.** A few files that break the format open there and are refused here, with a word on it.
-- **Passphrases** by others can cost 1 GiB of memory (2^20 rounds). For more, the refusal names `--max-work-factor N`, up to 24.
+- **Stricter than age.** A few files that break the format open only there.
+- **Passphrases** by others can cost 1 GiB of memory (2^20 rounds), and more with `--max-work-factor N`.
 - **Slower:** about 260 MiB/s on a laptop, and 60 to 75 when it reads text. age is about four times as fast, and rage three times.
 - **No** SSH keys, plugins, or files of keys that are encrypted.
-- `kill -9` or a power cut can leave a hidden file `.vintage-...` with decrypted content beside the output.
+- `kill -9` or a power cut can leave a hidden file `.vintage-...` with decrypted content or a key beside the output.
 - Nothing proves that times don't depend on secrets, or that memory is wiped.
 
 ## Documentation

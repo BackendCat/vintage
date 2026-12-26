@@ -41,14 +41,16 @@ hide it: `vintage.sh` beside this program sees to that. Only one can run at a te
 
 Whoever has your public key can encrypt a file to you, and nothing in the file says who it was.
 
+What comes in is encrypted, whether the program in front of a pipe had finished or not. Look at its status too.
+
 Decrypting to a file, nothing appears under its name until all of it was checked, and a new one is for you alone. To the
 standard output, a device or a pipe, each part goes out as soon as it was checked, and the end can still be missing. So look
 at the status before you use what came:
 
 ends with 0  it was done
-          1  it was refused, and nothing came out
-          2  the call is wrong, and nothing was done
-          3  something came out, but it is not whole: throw it away
+          1  it failed, and nothing came out, unless the message says that the file is there
+          2  the call is wrong, and nothing was written
+          3  what came out may not be whole: throw it away
 
 If a signal ended it, for instance because memory ran out, use nothing of what came";
 
