@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌
 from Rattle.core.specs.Numbers.Bits use of_little_endian
-from Rattle.poly1305.crate.given use poly1305-given
+from Rattle.poly1305.crate.given use poly1305-given, groups-given
 from Rattle.poly1305.specs use IsReduced, absorbed, blocks_in, clamped, number, prime
 from native.List use length, take
 from std.Path use ◌≡◌
@@ -11,6 +11,16 @@ abbrev pub poly1305 {𝓁} : poly1305-given {𝓁, _}
 poly1305 = record {
   loop-rest = λ now.
       let r = clamped (of_little_endian (take 16 now.key.now)) in
+      IsReduced now.sum
+      × (absorbed r (number now.sum % prime) now.rest.now (blocks_in now.rest.now)
+        ≡ absorbed r 0 now.text.now (blocks_in now.text.now));
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub groups {𝓁} : groups-given {𝓁, _}
+groups = record {
+  loop-rest = λ now.
+      let r = number now.by in
       IsReduced now.sum
       × (absorbed r (number now.sum % prime) now.rest.now (blocks_in now.rest.now)
         ≡ absorbed r 0 now.text.now (blocks_in now.text.now));

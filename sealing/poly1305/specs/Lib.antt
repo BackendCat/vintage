@@ -64,3 +64,9 @@ AreSmallProducts a b c by =
     (a * by.0 ≤ 2 ^ 89) × (a * by.1 ≤ 2 ^ 89) × (a * by.2 ≤ 2 ^ 85)
     × (b * by.0 ≤ 2 ^ 89) × (b * by.1 ≤ 2 ^ 89) × (b * by.2 ≤ 2 ^ 85)
     × (c * by.0 ≤ 2 ^ 87) × (c * by.1 ≤ 2 ^ 87) × (c * by.2 ≤ 2 ^ 83)
+
+abbrev pub AreWideProducts : (a b c : ℕ) (by : Limbs) → Type 0
+AreWideProducts a b c by =
+    (a * by.0 ≤ 2 ^ 89) × (a * by.1 ≤ 2 ^ 89) × (a * by.2 ≤ 2 ^ 87)
+    × (b * by.0 ≤ 2 ^ 89) × (b * by.1 ≤ 2 ^ 89) × (b * by.2 ≤ 2 ^ 87)
+    × (c * by.0 ≤ 2 ^ 87) × (c * by.1 ≤ 2 ^ 87) × (c * by.2 ≤ 2 ^ 85)

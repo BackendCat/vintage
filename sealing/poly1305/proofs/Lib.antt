@@ -4,12 +4,12 @@ from Prim.Native.Nat use zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌,
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
 from Rattle.poly1305.crate.needs use
-    absorb-prove-goal, eight-returns-goal, poly1305-loop-rest-preserved-goal, poly1305-returns-goal,
+    absorb-prove-goal, groups-loop-rest-preserved-goal, eight-returns-goal, poly1305-loop-rest-preserved-goal, poly1305-returns-goal,
     short_block-returns-goal
 from Rattle.poly1305.specs use absorbed, block, blocks_in, clamped, number, poly1305, prime
-from Rattle.poly1305.specs.Lemmas.Arithmetic use small_products
+from Rattle.poly1305.specs.Lemmas.Arithmetic use next_power, replace_power, wide_products
 from Rattle.poly1305.specs.Lemmas.Reading use
-    absorbed-done, absorbed-step, low_bytes, marked, read_one, second_half, short_block-is, two_halves, whole_block
+    absorbed-done, absorbed-four, at_offset, absorbed-step, low_bytes, marked, read_one, second_half, short_block-is, two_halves, whole_block
 from native.Bits use bit_laws, digit_laws
 from native.List use drop, drop-replicate, length, length-drop, replicate, set, take, take_of_length-le
 from std.List use [], ◌++◌, ◌∷◌
@@ -36,7 +36,7 @@ eight-returns known =
 
 pub absorb-prove {𝓁} : absorb-prove-goal {𝓁}
 absorb-prove known =
-    small_products (known.args.sum.0 + known.in_limbs-block.result.0) (known.args.sum.1 + known.in_limbs-block.result.1)
+    wide_products (known.args.sum.0 + known.in_limbs-block.result.0) (known.args.sum.1 + known.in_limbs-block.result.1)
       (known.args.sum.2 + known.in_limbs-block.result.2) known.args.by grind grind grind known.requires.by
 
 pub short_block-returns {𝓁} : short_block-returns-goal {𝓁}
@@ -64,10 +64,10 @@ poly1305-loop-rest-preserved known =
     let block_is : known.eight-5.result + 2 ^ 64 * known.eight-6.result + 2 ^ 128 * 1 ≡ block (take 16 rest) =
       (λ i. known.eight-5.ensures.value i + 2 ^ 64 * known.eight-6.ensures.value i + 2 ^ 128 * 1)
       ∙ sym (whole_block rest enough) in
-    (known.absorb-sum.ensures.small,
-      ap (λ it. absorbed r (number known.absorb-sum.result % prime) it (blocks_in it)) left
-      ∙ absorbed-step r _ (number known.loop-rest.sum) (number known.absorb-sum.result) _ rest omega by_is block_is
-          known.absorb-sum.ensures.value
+    (known.reduced-sum.ensures.small,
+      ap (λ it. absorbed r (number known.reduced-sum.result % prime) it (blocks_in it)) left
+      ∙ absorbed-step r _ (number known.loop-rest.sum) (number known.reduced-sum.result) _ rest omega by_is block_is
+          known.reduced-sum.ensures.value
       ∙ known.loop-rest.invariant.1)
 
 pub poly1305-returns {𝓁} : poly1305-returns-goal {𝓁}
@@ -93,11 +93,11 @@ poly1305-returns known =
             let whole : take 16 rest ≡ rest = take_of_length-le rest {i = 16} omega in
             let none : length (drop 16 rest) ≡ 0 = omega (length-drop 16 rest) in
             ap (λ it. number it % prime) way.sum-is
-            ∙ sym (absorbed-done r (number way.absorb-sum-then-not-is_empty.result % prime) (drop 16 rest) none)
-            ∙ absorbed-step r _ (number known.loop-rest.sum) (number way.absorb-sum-then-not-is_empty.result) _ rest
+            ∙ sym (absorbed-done r (number way.reduced-sum-then-not-is_empty.result % prime) (drop 16 rest) none)
+            ∙ absorbed-step r _ (number known.loop-rest.sum) (number way.reduced-sum-then-not-is_empty.result) _ rest
                 some_left by_is
                 (omega way.short_block-low.ensures.value ∙ ap block (sym whole))
-                way.absorb-sum-then-not-is_empty.ensures.value
+                way.reduced-sum-then-not-is_empty.ensures.value
             ∙ known.loop-rest.invariant.1
         | inr way ↦
             let none : length rest ≡ 0 = grind only (known.is_empty.ensures.value, way.if-not-is_empty.is) in
@@ -110,3 +110,36 @@ poly1305-returns known =
     known.to_le_bytes.ensures.value
     ∙ ap (little_endian 16) total
     ∙ low_bytes 16 (absorbed r 0 text (blocks_in text) + s)
+
+pub groups-loop-rest-preserved {𝓁} : groups-loop-rest-preserved-goal {𝓁}
+groups-loop-rest-preserved known =
+    let text = known.loop-rest.rest.now in
+    let enough : 64 ≤ length text = grind in
+    let r = number known.args.by in
+    let sum = number known.loop-rest.sum in
+    let square = number known.reduced-square.result in
+    let cube = number known.reduced-cube.result in
+    let fourth = number known.reduced-fourth.result in
+    let two : square % prime ≡ r * r % prime = omega known.reduced-square.ensures.value in
+    let three = next_power square (r * r) r cube two (omega known.reduced-cube.ensures.value) in
+    let four = next_power cube (r * r * r) r fourth three (omega known.reduced-fourth.ensures.value) in
+    let a = block (take 16 text) in
+    let b = block (take 16 (drop 16 text)) in
+    let c = block (take 16 (drop 32 text)) in
+    let d = block (take 16 (drop 48 text)) in
+    let aa : number known.absorb-a.result % prime ≡ (sum + a) * fourth % prime =
+      grind (at_offset text 0 omega) in
+    let bb : number known.absorb-b.result % prime ≡ b * cube % prime =
+      grind (at_offset text 16 omega) in
+    let cc : number known.absorb-c.result % prime ≡ c * square % prime =
+      grind (at_offset text 32 omega) in
+    let dd : number known.absorb-d.result % prime ≡ d * r % prime =
+      grind (at_offset text 48 omega) in
+    let value = number known.carried-sum.result in
+    let step : value % prime ≡ ((sum + a) * (r * r * r * r) + b * (r * r * r) + c * (r * r) + d * r) % prime =
+      omega (known.carried-sum.ensures.value, aa ∙ replace_power (sum + a) fourth _ four,
+        bb ∙ replace_power b cube _ three, cc ∙ replace_power c square _ two, dd) in
+    let left : known.index-rest.result.now ≡ drop 64 text = grind in
+    (known.carried-sum.ensures.small,
+      ap (λ it. absorbed r (value % prime) it (blocks_in it)) left
+      ∙ absorbed-four r sum value text enough step ∙ known.loop-rest.invariant.1)

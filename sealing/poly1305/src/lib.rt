@@ -19,16 +19,15 @@ pub fn poly1305(key: &[u8; 32], text: &[u8]) -> [u8; 16]
     let by = multiplier(eight(key, 0), eight(key, 8));
     let added = eight(key, 16) as u128 + ((eight(key, 24) as u128) << 64);
 
-    let mut sum = (0, 0, 0);
-    let mut rest = text;
+    let (mut sum, mut rest) = groups(by, text);
     while rest.len() >= 16 {
-        sum = absorb(sum, by, eight(rest, 0), eight(rest, 8), 1);
+        sum = reduced(sum, by, eight(rest, 0), eight(rest, 8), 1);
         rest = &rest[16..];
     }
 
     if !rest.is_empty() {
         let (low, high) = short_block(rest);
-        sum = absorb(sum, by, low, high, 0);
+        sum = reduced(sum, by, low, high, 0);
     }
 
     low_half(sum).wrapping_add(added).to_le_bytes()
@@ -77,7 +76,7 @@ fn in_limbs(low: u64, high: u64, top: u64) -> Limbs
 
 /// Adds a block, multiplies, and reduces modulo 2^130 - 5 as far as the next step needs it.
 #[inline]
-fn absorb(sum: Limbs, by: Limbs, low: u64, high: u64, top: u64) -> Limbs
+fn reduced(sum: Limbs, by: Limbs, low: u64, high: u64, top: u64) -> Limbs
     requires sum { specs.IsReduced sum }
     requires by { specs.IsMultiplier by }
     requires top { top ≤ 1 }
@@ -87,11 +86,27 @@ fn absorb(sum: Limbs, by: Limbs, low: u64, high: u64, top: u64) -> Limbs
             ≡ (specs.number sum + (low + 2 ^ 64 * high + 2 ^ 128 * top)) * specs.number by % specs.prime
     }
 {
+    let (a, b, c) = absorb(sum, by, low, high, top);
+    carried(a, b, c)
+}
+
+/// The coefficients before carrying. A power of the multiplier can use all 42 high bits.
+#[inline(always)]
+fn absorb(sum: Limbs, by: Limbs, low: u64, high: u64, top: u64) -> (u128, u128, u128)
+    requires sum { specs.IsReduced sum }
+    requires by { specs.IsReduced by }
+    requires top { top ≤ 1 }
+    ensures small { (result.0 < 2 ^ 94) × (result.1 < 2 ^ 92) × (result.2 < 2 ^ 90) }
+    ensures value {
+        specs.number result % specs.prime
+            ≡ (specs.number sum + (low + 2 ^ 64 * high + 2 ^ 128 * top)) * specs.number by % specs.prime
+    }
+{
     let block = in_limbs(low, high, top);
     let a = ((sum.0 + block.0) as u128, (sum.1 + block.1) as u128, (sum.2 + block.2) as u128);
     let r = (by.0 as u128, by.1 as u128, by.2 as u128);
 
-    prove! { specs.AreSmallProducts (sum.0 + block.0) (sum.1 + block.1) (sum.2 + block.2) by };
+    prove! { specs.AreWideProducts (sum.0 + block.0) (sum.1 + block.1) (sum.2 + block.2) by };
 
     // 2^132 is 20 modulo the prime.
     let folded = (r.1 * 20, r.2 * 20);
@@ -99,13 +114,13 @@ fn absorb(sum: Limbs, by: Limbs, low: u64, high: u64, top: u64) -> Limbs
     let low = a.0 * r.0 + a.1 * folded.1 + a.2 * folded.0;
     let middle = a.0 * r.1 + a.1 * r.0 + a.2 * folded.1;
     let high = a.0 * r.2 + a.1 * r.1 + a.2 * r.0;
-    carried(low, middle, high)
+    (low, middle, high)
 }
 
 /// Takes the carries from limb to limb, and from the last one to the first, where 2^130 counts 5.
 #[inline]
 fn carried(low: u128, middle: u128, high: u128) -> Limbs
-    requires { (low < 2 ^ 93) × (middle < 2 ^ 91) × (high < 2 ^ 90) }
+    requires { (low < 2 ^ 96) × (middle < 2 ^ 94) × (high < 2 ^ 92) }
     ensures small { specs.IsReduced result }
     ensures value {
         specs.number result % specs.prime ≡ (low + 2 ^ 44 * middle + 2 ^ 88 * high) % specs.prime
@@ -131,4 +146,32 @@ fn low_half(sum: Limbs) -> u128
     let over = (sum.2 + ((sum.1 + ((sum.0 + 5) >> 44)) >> 44)) >> 42;
     let whole = (sum.0 as u128) + ((sum.1 as u128) << 44);
     whole.wrapping_add((sum.2 as u128) << 88).wrapping_add((over * 5) as u128)
+}
+
+/// Four consecutive RFC 8439 steps, with one pass over the carries.
+fn groups(by: Limbs, text: &[u8]) -> (Limbs, &[u8])
+    requires { specs.IsMultiplier by }
+    ensures small { specs.IsReduced result.0 }
+    ensures value {
+        specs.absorbed (specs.number by) (specs.number result.0 % specs.prime) result.1.now (specs.blocks_in result.1.now)
+            ≡ specs.absorbed (specs.number by) 0 text.now (specs.blocks_in text.now)
+    }
+{
+    let mut sum = (0, 0, 0);
+    let mut rest = text;
+    if rest.len() < 64 {
+        return (sum, rest);
+    }
+    let square = reduced(by, by, 0, 0, 0);
+    let cube = reduced(square, by, 0, 0, 0);
+    let fourth = reduced(cube, by, 0, 0, 0);
+    while rest.len() >= 64 {
+        let a = absorb(sum, fourth, eight(rest, 0), eight(rest, 8), 1);
+        let b = absorb((0, 0, 0), cube, eight(rest, 16), eight(rest, 24), 1);
+        let c = absorb((0, 0, 0), square, eight(rest, 32), eight(rest, 40), 1);
+        let d = absorb((0, 0, 0), by, eight(rest, 48), eight(rest, 56), 1);
+        sum = carried(a.0 + b.0 + c.0 + d.0, a.1 + b.1 + c.1 + d.1, a.2 + b.2 + c.2 + d.2);
+        rest = &rest[64..];
+    }
+    (sum, rest)
 }

@@ -1,7 +1,7 @@
 -- Limbs: products, carries and the last reduction.
 
 from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
-from Rattle.poly1305.specs use AreSmallProducts, IsMultiplier, IsReduced, Limbs, clamped, in_limbs, number, prime
+from Rattle.poly1305.specs use AreSmallProducts, AreWideProducts, IsMultiplier, IsReduced, Limbs, clamped, in_limbs, number, prime
 from native.Bits use bit_and-div-two-pow, bit_and-mod-two-pow
 from native.Nat use add-mul-mod_self_left, mul-le-mul, div-add-mod, mod-add-mod, mod-mul-mod, mul-mod-mod
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -53,3 +53,39 @@ small_products a b c by small_a small_b small_c (small_r, small_s, small_t) =
     (mul-le-mul small_a r, mul-le-mul small_a s, mul-le-mul small_a t,
       mul-le-mul small_b r, mul-le-mul small_b s, mul-le-mul small_b t,
       mul-le-mul small_c r, mul-le-mul small_c s, mul-le-mul small_c t)
+
+pub wide_products : (a b c : ℕ) (by : Limbs)
+    → a ≤ 2 ^ 45
+    → b ≤ 2 ^ 45
+    → c ≤ 2 ^ 43
+    → IsReduced by
+    → AreWideProducts a b c by
+wide_products a b c by small_a small_b small_c (small_r, small_s, small_t) =
+    let r : by.0 ≤ 2 ^ 44 = omega in
+    let s : by.1 ≤ 2 ^ 44 = omega in
+    let t : by.2 ≤ 2 ^ 42 = omega in
+    (mul-le-mul small_a r, mul-le-mul small_a s, mul-le-mul small_a t,
+      mul-le-mul small_b r, mul-le-mul small_b s, mul-le-mul small_b t,
+      mul-le-mul small_c r, mul-le-mul small_c s, mul-le-mul small_c t)
+
+pub replace_power : (x by power : ℕ) → by % prime ≡ power % prime → x * by % prime ≡ x * power % prime
+replace_power x by power same =
+    sym (mul-mod-mod x by prime) ∙ ap (λ n. x * n % prime) same ∙ mul-mod-mod x power prime
+
+pub next_power : (x power r y : ℕ)
+    → x % prime ≡ power % prime → y % prime ≡ x * r % prime → y % prime ≡ power * r % prime
+next_power x power r y same step =
+    step ∙ sym (mod-mul-mod x r prime) ∙ ap (λ n. n * r % prime) same ∙ mod-mul-mod power r prime
+
+pub four_steps : (sum r a b c d : ℕ)
+    → ((((sum % prime + a) * r % prime + b) * r % prime + c) * r % prime + d) * r % prime
+        ≡ ((sum + a) * (r * r * r * r) + b * (r * r * r) + c * (r * r) + d * r) % prime
+four_steps sum r a b c d =
+    let x = (sum + a) * r in
+    let y = (x + b) * r in
+    let z = (y + c) * r in
+    ap (λ n. (((n + b) * r % prime + c) * r % prime + d) * r % prime) (next_sum sum a r)
+    ∙ ap (λ n. ((n + c) * r % prime + d) * r % prime) (next_sum x b r)
+    ∙ ap (λ n. (n + d) * r % prime) (next_sum y c r)
+    ∙ next_sum z d r
+    ∙ omega

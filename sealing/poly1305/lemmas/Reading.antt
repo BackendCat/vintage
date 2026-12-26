@@ -4,7 +4,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
 from Rattle.poly1305.specs use absorbed, block, blocks_in, eight, prime
-from Rattle.poly1305.specs.Lemmas.Arithmetic use next_sum
+from Rattle.poly1305.specs.Lemmas.Arithmetic use four_steps, next_sum
 from native.List use
     drop, drop-drop, get_elem?, length, length-drop, length-replicate, length-take_of_le, lengths, replicate, set, take,
     take-add, take_of_length-le
@@ -140,3 +140,29 @@ second_half key long =
     ap (λ it. eight key 16 + 2 ^ 64 * of_little_endian (take 8 it)) (sym (drop-drop 8 16 key))
     ∙ sym (two_halves (drop 16 key) (omega (length-drop 16 key)))
     ∙ ap of_little_endian (take_of_length-le (drop 16 key) {i = 16} (omega (length-drop 16 key)))
+
+pub at_offset : (text : List ℕ) (i : ℕ)
+    → i + 16 ≤ length text
+    → eight text i + 2 ^ 64 * eight text (i + 8) + 2 ^ 128 * 1 ≡ block (take 16 (drop i text))
+at_offset text i enough =
+    let front : drop 0 (drop i text) ≡ drop i text = refl in
+    let back : drop 8 (drop i text) ≡ drop (i + 8) text = drop-drop 8 i text ∙ ap (λ n. drop n text) omega in
+    grind (whole_block (drop i text) (omega (length-drop i text)))
+
+pub absorbed-four : (r sum value : ℕ) (text : List ℕ)
+    → 64 ≤ length text
+    → value % prime ≡ ((sum + block (take 16 text)) * (r * r * r * r)
+        + block (take 16 (drop 16 text)) * (r * r * r)
+        + block (take 16 (drop 32 text)) * (r * r)
+        + block (take 16 (drop 48 text)) * r) % prime
+    → absorbed r (value % prime) (drop 64 text) (blocks_in (drop 64 text))
+      ≡ absorbed r (sum % prime) text (blocks_in text)
+unfolding absorbed
+absorbed-four r sum value text enough step =
+    let left = blocks_in (drop 64 text) in
+    let count : blocks_in text ≡ suc (suc (suc (suc left))) = omega (length-drop 64 text) in
+    let same = four_steps sum r (block (take 16 text)) (block (take 16 (drop 16 text)))
+        (block (take 16 (drop 32 text))) (block (take 16 (drop 48 text))) in
+    ap (λ n. absorbed r n (drop 64 text) left) (step ∙ sym same)
+    ∙ grind (drop-drop 16 16 text, drop-drop 16 32 text, drop-drop 16 48 text)
+    ∙ sym (ap (absorbed r (sum % prime) text) count)
