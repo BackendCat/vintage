@@ -36,10 +36,10 @@ You need Linux on an x86-64-v3 processor, which has AVX2: `grep avx2 /proc/cpuin
 
 <!-- script -->
 ```sh
-curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.3.0/vintage-0.3.0-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum -c vintage-0.3.0-linux-x86_64.tar.gz.sha256 &&
-  tar -xf vintage-0.3.0-linux-x86_64.tar.gz &&
-  cd vintage-0.3.0-linux-x86_64 &&
+curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.3.1/vintage-0.3.1-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c vintage-0.3.1-linux-x86_64.tar.gz.sha256 &&
+  tar -xf vintage-0.3.1-linux-x86_64.tar.gz &&
+  cd vintage-0.3.1-linux-x86_64 &&
   ./vintage keygen -o key.txt &&
   echo hello | ./vintage --encrypt -i key.txt | ./vintage --decrypt -i key.txt
 ```
@@ -50,7 +50,7 @@ Public key: age1pq1...
 hello
 ```
 
-`sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path. Whether GitHub built the archive from this repository: `gh attestation verify vintage-0.3.0-linux-x86_64.tar.gz --repo BackendCat/vintage`, in the folder where you began.
+`sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path. Whether GitHub built the archive from this repository: `gh attestation verify vintage-0.3.1-linux-x86_64.tar.gz --repo BackendCat/vintage`, in the folder where you began.
 
 Or build and prove it:
 
