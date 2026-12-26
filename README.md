@@ -35,7 +35,9 @@ The second call [exits 1](#backups-and-other-calls).
 
 ## Install
 
-You need Linux on an x86-64-v3 processor. AVX2 alone does not establish that the processor supports v3. On an older processor the program may stop with `Illegal instruction`. In an empty folder, download the program and encrypt a word with a new key.
+Use x86-64-v3 Linux. AVX2 alone may give `Illegal instruction`. Start in an empty folder.
+To verify the build, sign in with `gh auth login`. After downloading, before unpacking, run
+`gh attestation verify vintage-0.4.2-linux-x86_64.tar.gz --repo BackendCat/vintage`.
 
 <!-- script -->
 ```sh
@@ -61,7 +63,7 @@ Now run both calls from the example.
 ```
 <!-- status 1 -->
 
-`sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path. To check that GitHub built the archive from this repository, run `gh attestation verify vintage-0.4.2-linux-x86_64.tar.gz --repo BackendCat/vintage`, in the folder where you began.
+`sudo install vintage vintage.sh /usr/local/bin/` puts both programs on your path.
 
 Or build and prove it:
 
