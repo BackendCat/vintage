@@ -3,8 +3,10 @@
 import atexit
 import os
 import pty
+import resource
 import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -41,10 +43,18 @@ def report(what):
     sys.exit(bool(failures))
 
 
+# A shell lets what it starts in the background ignore these, and the programs under test would inherit that.
+for number in signal.SIGINT, signal.SIGQUIT:
+    signal.signal(number, signal.SIG_DFL)
+
+# A program that reads what it writes would fill the disk. Each process of the tests inherits this limit.
+resource.setrlimit(resource.RLIMIT_FSIZE, (200 << 20, resource.getrlimit(resource.RLIMIT_FSIZE)[1]))
+
+
 def run(*arguments, given=b"", **options):
     """The status and both outputs, of a process that has no terminal."""
     done = subprocess.run([str(argument) for argument in arguments], input=given, capture_output=True, env=ENVIRONMENT, cwd=WORK,
-                          start_new_session=True, timeout=600, **options)
+                          start_new_session=True, timeout=60, **options)
     return done.returncode, done.stdout, done.stderr.decode(errors="replace")
 
 
@@ -52,13 +62,17 @@ def vintage(*arguments, given=b"", **options):
     return run(PROGRAM, *arguments, given=given, **options)
 
 
-def at_terminal(*arguments, typed=(), given=b"", hides=True):
+def set_echo(terminal, shows):
+    settings = termios.tcgetattr(terminal)
+    settings[3] = settings[3] | termios.ECHO if shows else settings[3] & ~termios.ECHO
+    termios.tcsetattr(terminal, termios.TCSANOW, settings)
+
+
+def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambda terminal: None):
     """The same at a terminal, where each line is typed once it is asked for. The last value is what the terminal showed."""
     ours, theirs = pty.openpty()
     if hides:
-        settings = termios.tcgetattr(theirs)
-        settings[3] &= ~termios.ECHO
-        termios.tcsetattr(theirs, termios.TCSANOW, settings)
+        set_echo(theirs, False)
     path = os.ttyname(theirs)
 
     def take_terminal():
@@ -76,9 +90,10 @@ def at_terminal(*arguments, typed=(), given=b"", hides=True):
                 break
         if process.poll() is not None:
             break
+        before_typing(theirs)
         os.write(ours, line + b"\n")
         shown += b"|"
-    output, error = process.communicate(given, timeout=600)
+    output, error = process.communicate(given, timeout=60)
     # While it is open, the terminal has no end. So it stays open until nobody else writes to it.
     os.close(theirs)
     try:

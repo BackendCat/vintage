@@ -1,0 +1,23 @@
+"""A large file in little memory."""
+
+import subprocess
+from pathlib import Path
+
+from kit import ENVIRONMENT, PROGRAM, WORK, check, new_key, report
+
+keys, recipient = new_key("keys.txt")
+LARGE = 1 << 30
+options = {"env": ENVIRONMENT, "cwd": WORK, "stdout": subprocess.PIPE}
+for form in ([], ["--armor"]):
+    zeros = subprocess.Popen(["head", "-c", str(LARGE), "/dev/zero"], stdout=subprocess.PIPE)
+    writer = subprocess.Popen([PROGRAM, *form, "-r", recipient], stdin=zeros.stdout, **options)
+    reader = subprocess.Popen([PROGRAM, "-d", "-i", keys], stdin=writer.stdout, **options)
+    count, is_zero, peaks = 0, True, []
+    while part := reader.stdout.read(1 << 20):
+        count, is_zero = count + len(part), is_zero and part.count(0) == len(part)
+        if count == LARGE >> 1:
+            peaks = [int(Path(f"/proc/{process.pid}/status").read_text().split("VmHWM:")[1].split()[0]) for process in (writer, reader)]
+    check(f"1 GiB {form}", (count, is_zero), (LARGE, True))
+    check(f"1 GiB {form}: the statuses", (writer.wait(), reader.wait()), (0, 0))
+    check(f"1 GiB {form}: less than 8 MiB of memory ({peaks} KiB)", len(peaks) == 2 and max(peaks) < 8 << 10)
+report("large")

@@ -6,10 +6,24 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tools/unproved.sh tests/driver
 [ -n "${VINTAGE:-}" ] || tools/unproved.sh programs/vintage_cli
-if refusal=$(tools/unproved.sh tests/forgets 2>&1) || [[ $refusal != *"a value that can't be dropped is lost here"* ]]; then
-  echo "a program that forgets the end of a file has to be refused: $refusal" >&2
-  exit 1
-fi
-for script in blocks vectors compare damage program; do
-  "${PYTHON:-python3}" -B "tests/$script.py"
+for side in reader writer; do
+  if refusal=$(tools/unproved.sh tests/forgets/$side 2>&1) || [[ $refusal != *"a value that can't be dropped is lost here"* ]]; then
+    echo "a $side that forgets the end of a file has to be refused: $refusal" >&2
+    exit 1
+  fi
 done
+
+# Side by side, each with files of its own. The output of each comes in one piece.
+results=$(mktemp -d)
+trap 'rm -r "$results"' EXIT
+declare -A running
+for script in blocks vectors compare damage program passphrases outputs large; do
+  "${PYTHON:-python3}" -B "tests/$script.py" >"$results/$script" 2>&1 &
+  running[$script]=$!
+done
+status=0
+for script in "${!running[@]}"; do
+  wait "${running[$script]}" || status=1
+  cat "$results/$script"
+done
+exit $status
