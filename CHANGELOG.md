@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 - 2026-12-26
 
-- A file with very many kinds of recipients is refused at once, and eight of them are named. A made-up one of 0.9 MB took 11 seconds.
+- If no key opens a file, name at most eight other kinds of recipients. Listing 100,000 kinds used to take 11 seconds.
 
 ## 0.4.0 - 2026-12-26
 
