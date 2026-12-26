@@ -1,0 +1,13 @@
+Refused: `impl-Check-open` has goals that its tactic doesn't prove
+Refused: impl-Check-open-returns known
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -209,7 +209,7 @@
+     pub fn open(self) -> Result<Vec<u8>, Fault>
+         ensures { (text : _) → (result ≡ Ok text) ↔ specs.Accepts self text }
+     {
+-        match open(&self.key, &nonce(self.number, false), &self.sealed) {
++        match open(&self.key, &nonce(self.number, true), &self.sealed) {
+             Some(text) => Ok(text),
+             None => {
+                 let was_last = open(&self.key, &nonce(self.number, true), &self.sealed).is_some();

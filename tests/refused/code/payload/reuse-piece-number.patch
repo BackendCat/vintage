@@ -1,0 +1,13 @@
+Refused: (omega (known.wrapping_add.ensures.value))
+Refused: `omega`: the goal does not follow
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -79,7 +79,7 @@
+         held.extend_from_slice(&content[..at]);
+         let rest = content[at..].to_vec();
+         let piece = Piece { key, number, text: held };
+-        (Sealing { key, number: number.wrapping_add(1), held: rest }, Some(piece))
++        (Sealing { key, number: number.wrapping_add(0), held: rest }, Some(piece))
+     }
+
+     /// The last piece.

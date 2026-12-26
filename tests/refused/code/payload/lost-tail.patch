@@ -1,0 +1,12 @@
+Refused: known.to_vec-rest.result ≡ drop known.at.result known.args.part.now
+--- a/src/lib.rt
++++ b/src/lib.rt
+@@ -133,7 +133,7 @@
+             return Ok((Opening { key, number, held }, None));
+         }
+         held.extend_from_slice(&part[..at]);
+-        let rest = part[at..].to_vec();
++        let rest = part[..at].to_vec();
+         let check = Check { key, number, sealed: held };
+         if number + 1 == NUMBERS {
+             return Err(match check.open() {
