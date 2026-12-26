@@ -5,7 +5,7 @@ rattle_binary(
     deps = [
         "//hybrid",
         "//sealing/aead",
-        "//sealing/chacha20",
+        "@passhash//sealing/chacha20",
         "//sealing/poly1305",
         "//third_party/rattle-mlkem/mlkem",
         "@ratchet//curve/third_party/rattle-x25519/x25519",

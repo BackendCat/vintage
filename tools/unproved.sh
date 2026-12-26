@@ -16,7 +16,7 @@ mlkem=third_party/rattle-mlkem
 # In the order in which they use each other.
 crates=(
   $hashing/sha256 $hashing/kdf $x25519/rfc7748 $x25519/x25519 .cache/ratchet/matrix_encoding .cache/ratchet/randomness
-  sealing/chacha20 sealing/poly1305 sealing/aead $sha3/fips202 $sha3/keccak $sha3/sha3 $mlkem/fips203 $mlkem/mlkem
+  .cache/passhash/sealing/chacha20 sealing/poly1305 sealing/aead $sha3/fips202 $sha3/keccak $sha3/sha3 $mlkem/fips203 $mlkem/mlkem
   hybrid header payload recipients keys armor .
 )
 out=.scratch/unproved
