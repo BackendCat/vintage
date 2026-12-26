@@ -131,7 +131,7 @@ bazel_dep(name = "vintage")
 git_override(
     module_name = "vintage",
     remote = "https://github.com/BackendCat/vintage.git",
-    tag = "v0.3.0",
+    tag = "v0.3.1",
 )
 
 bazel_dep(name = "passhash")

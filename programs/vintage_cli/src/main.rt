@@ -39,7 +39,7 @@ const SET_DUMPABLE: u32 = 4;
 const GET_FLAGS: u32 = 1;
 /// What age takes for a new file. About a second and 256 MiB.
 const NEW_WORK: u8 = 18;
-const VERSION: &str = "0.3.0";
+const VERSION: &str = "0.3.1";
 const QUIET: &str = "SILENCE_I_KNOW_ITS_NOT_SAFE";
 
 fn main() -> ExitCode {
