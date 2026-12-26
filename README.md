@@ -191,7 +191,7 @@ What the terminal program does with files, threads and the screen is tested, not
 ## Limits
 
 - On one shared Linux builder, encrypting 20 GB from a pipe for one recipient took 14 seconds and about 6 MiB for the pipeline. That run used 25 seconds of CPU time.
-- **At most 1024 recipients** for a file, since age reads no more.
+- **At most 1024 recipients when encrypting.** This keeps the file within the limit of age. A file from rage may have more. Try opening it with its original key.
 - **Stricter than age.** A few files that break the format open only there.
 - **Passphrases** by others can cost 1 GiB of memory (2^20 rounds), and more with `--max-work-factor N`.
 - **Speed:** with four processors, bytes go about as fast as with age, for twice its processor time. With one, age is about one and a half times as fast. It reads text (`-a`) about five times as fast. [Measured](docs/guarantees.md#speed) on one busy laptop.

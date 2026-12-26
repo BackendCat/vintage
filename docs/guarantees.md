@@ -45,6 +45,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | Promise | Held by | Where |
 |---|---|---|
 | Each file has its own key, and no secret is used for two things: the key of the file, the start of its content and each recipient get their own, and each piece its own number | proof that each drawn secret goes to one place; that they differ is the system's work | `encrypt` (`IsEncrypted`, `AreDrawn`) |
+| A passphrase-protected identity list is opened in full before any key is used. A late error leaves an old output alone. | tests | `locked.py` |
 | No secret is taken as an argument of the program | there is no option for it | `--help` |
 | `keygen -o` and `keygen -y -o` give a file its name only when it is whole and on the disk, for its owner alone from the first step on. It replaces nothing, and where the file system can't make sure of that, no file gets the name | tests that stop the program, or let the system fail, at each step | `steps.py` |
 | A passphrase that the terminal showed is refused: the program looks before it asks and behind each line. For a new file it is asked for twice and is not empty | tests | `passphrases.py` |
@@ -183,6 +184,7 @@ About files:
 - **That nobody learns how large a file is, how many can open it, or that it is one.**
 - **That the plain file is gone after encrypting,** or that its name, dates and rights are kept.
 - **That the hidden file is private.** Whoever may read an old FILE can read the new one before its end was checked.
+- **Permission to give a file its name.** If the system permits creation but forbids hard links, writing an unnamed file can fail at the last step. Check the exit status. The old file stays.
 - **That a replaced file keeps more than its rights.** Dates, extended attributes and special bits (setuid) go. A second hard link keeps the old content.
 - **An old file behind `>`.** The shell empties it first.
 - **A file of keys behind a pipe.** `cat key.txt | vintage keygen -y > key.txt` loses it.
