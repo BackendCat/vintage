@@ -28,7 +28,7 @@ or is `-`, and OUTPUT is the standard output. Options stand before INPUT.
                               said, which is 1 GiB, and 24 at most
       --version               print the version
   -h, --help                  print this
-  keygen                      make a new key. An OUTPUT that is there is never replaced
+  keygen                      make a new key. An OUTPUT that is there is never replaced, also with -y
   keygen -pq=false            make a key of the old kind, X25519 alone, for programs that don't know the new one
   keygen -y                   print the public keys of the secret ones in INPUT
 
@@ -37,7 +37,7 @@ public key has 1959 letters. One file is for keys of the new kind or of the old,
 
 A file of keys has one in each line. Empty lines and lines that start with `#` don't count. `-` is the standard input.
 No secret is taken as an argument, since other programs can see those. A passphrase is typed at the terminal, which has to
-hide it: `vintage.sh` beside this program sees to that.
+hide it: `vintage.sh` beside this program sees to that. Only one can run at a terminal at a time.
 
 Whoever has your public key can encrypt a file to you, and nothing in the file says who it was.
 
@@ -48,7 +48,9 @@ at the status before you use what came:
 ends with 0  it was done
           1  it was refused, and nothing came out
           2  the call is wrong, and nothing was done
-          3  something came out, but it is not whole: throw it away";
+          3  something came out, but it is not whole: throw it away
+
+If a signal ended it, for instance because memory ran out, use nothing of what came";
 
 const USUAL_WORK: u8 = 20;
 

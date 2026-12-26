@@ -37,10 +37,13 @@ tests/run.sh
 - `tests/vectors.py` runs age's own test suite.
 - `tests/compare.py` encrypts with this program, age and rage, and decrypts with each other.
 - `tests/damage.py` changes, cuts and rearranges files.
-- `tests/program.py` runs the terminal program: calls, keys, passphrases, outputs, signals, and 1 GiB in little memory.
+- `tests/program.py` runs the terminal program: calls, messages and keys.
+- `tests/passphrases.py` types passphrases at a terminal.
+- `tests/outputs.py` looks at files: what is written and what stays, also after a signal or with a closed descriptor.
+- `tests/large.py` sends 1 GiB through little memory.
 - `tests/speed.py` measures against age and rage. It isn't part of `tests/run.sh`.
 
-Each says how many checks it ran. `VINTAGE_SEED` repeats a run. Never put a real key or a real file into a test or an issue.
+`tests/run.sh` runs them side by side. Each says how many checks it ran. `VINTAGE_SEED` repeats a run. Never put a real key or a real file into a test or an issue.
 
 ## A release
 

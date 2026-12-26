@@ -8,6 +8,7 @@ vintage protects files, and opens files that were damaged or made by others. A r
 - a file that this program made and that doesn't open with its key or passphrase;
 - a key, a nonce or a random value that is used for two things, or a secret that gets into a message, an argument, a file or a core file;
 - an output that has its name before all of it was checked, or an old file that is lost though the new one was refused;
+- a file that is read and lost by the same call, such as a file of keys;
 - a file that somebody can read or write who could not do so with the old file under that name;
 - a status or a message that says more than is true: 0 for something that isn't whole, or "cut" for a wrong key;
 - a file that makes the library panic, or that costs more than the limits allow;
