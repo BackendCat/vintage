@@ -41,7 +41,7 @@ const GET_FLAGS: u32 = 1;
 const NEW_WORK: u8 = 18;
 /// A header has room for 250,000 kinds, and nobody reads more than a few.
 const NAMED_KINDS: usize = 8;
-const VERSION: &str = "0.4.1";
+const VERSION: &str = "0.4.2";
 const QUIET: &str = "SILENCE_I_KNOW_ITS_NOT_SAFE";
 
 fn main() -> ExitCode {

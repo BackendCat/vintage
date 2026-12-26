@@ -1,6 +1,6 @@
 # What vintage promises
 
-The rows are about version 0.4.1. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
+The rows are about version 0.4.2. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
 proved functions and never panics. What it does with files, threads, screen and input is tested, not proved. Tests are in `tests/`, with their section
 behind the name.
 
@@ -52,7 +52,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | A message never repeats what stands behind `AGE-SECRET-KEY-` or `AGE-PLUGIN-`, wherever that was given | tests | `program.py`, A secret key where it doesn't belong |
 | A warning comes for a file of keys that others can read, also if `keygen > FILE` writes it | tests | `program.py`, Keys; `outputs.py`, Others may read a new key |
 | `keygen` makes keys for MLKEM768-X25519, which is [meant to](#what-we-rely-on) hold against a quantum computer too. Encrypting or decrypting with one of the old kind brings a warning | tests | `program.py`, Keys |
-| A crash leaves no core file, and other programs of the user can't read the memory of this one | tests, by whom the kernel lets at the memory | `outputs.py`, Interrupted |
+| The CLI requests that Linux disable core dumps and refuses to continue if the request fails | source inspection for refusal and tests of process memory permissions | `outputs.py`, Interrupted |
 
 **Leave other files alone** (FILE is a regular file, or not there yet; a pipe or a device behind `-o` is a stream)
 
@@ -196,10 +196,9 @@ About files:
 
 About the program:
 
-- **Times and traces.** Nothing proves that times don't depend on a secret. We ran the calls of `tests/secret_time.txt` with the keys marked. In the machine code,
-  built by Rattle at 3237c14 for x86-64 with AVX2, no jump, address or division depended on a key, but for the answers that are listed there with their reasons. With a
-  passphrase, scrypt reads memory at places that depend on it, as RFC 7914 prescribes. Only the buffers of ML-KEM and SHA-3 are wiped: at the end of the program, keys were still in its memory.
-  No other program of yours can read that, but root can, and it can get into the swap.
+- **Constant time or complete erasure.** The earlier runs listed in `tests/secret_time.txt` found no unlisted dependence on marked keys in branches,
+  addresses or divisions with Rattle 3237c14 on x86-64 with AVX2. They did not cover passphrases or encrypted identity files.
+  scrypt uses password-dependent memory access. The ML-KEM and SHA-3 code clears selected buffers. Other copies can remain in memory or swap.
 - **Speed.** [One laptop](#speed) says little about another machine.
 - **A passphrase typed safely without `vintage.sh`.** The program refuses at a terminal that shows it. One `vintage.sh` runs at a terminal at a time, if the system
   has `ps` and `flock`. A `kill` for the script alone counts only once the line is typed.

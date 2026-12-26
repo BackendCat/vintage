@@ -1,12 +1,8 @@
 # Changelog
 
-## Not released yet
+## 0.4.2 - 2026-12-26
 
-- Reading and writing a secret key no longer depends on its letters by a table or a branch. Before, a program on the same processor that watched the cache could learn
-  something about the key while vintage read its file. age has a table there too. Keys, files and calls are the same.
-- ML-KEM and SHA-3 now really wipe their buffers. Their source did, but the compiler had left it out for those on the stack. Other secrets still
-  stay in memory.
-- [What we do not promise](docs/guarantees.md) says what we looked at in the machine code, and what we did not.
+Update vintage to reduce exposure of secret keys on shared computers. It avoids indexing a table with secret key letters and takes extra care to clear temporary buffers during hybrid decryption. Other copies can remain in memory. Your existing keys and encrypted files still work. You do not need to encrypt them again.
 
 ## 0.4.1 - 2026-12-26
 
