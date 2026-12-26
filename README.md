@@ -3,10 +3,7 @@
 Did your encrypted `.age` file arrive in one piece?
 `vintage` encrypts [age](https://age-encryption.org) files and reports damage as it decrypts them.
 
-Use the Rattle library with `bazel_dep(name = "vintage")` and the
-[overrides and caller](docs/first-use.md). Call `Opener::finish` before accepting even one file.
-In that project, `bazel build //:check && "$PWD/bazel-bin/check"` prints `transfer refused`.
-Check [what can change](docs/guarantees.md#using-another-release) before updating.
+To use it in your own Rattle project, copy the [complete example](docs/first-use.md) and build it. Before you move to a newer version, read [what can change](docs/guarantees.md#using-another-release).
 
 In a proved build, the [Rattle](https://github.com/anthropics/rattle) library accepts a whole file only after checking the header, each chunk and the end with the key.
 For inputs below 2^104 bytes, the same passphrase recovers every byte if `most_work` is at least the original `work`.
