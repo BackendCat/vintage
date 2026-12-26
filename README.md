@@ -104,7 +104,7 @@ It can still contain plaintext. The final `mv` does not ensure the rename surviv
 
 If your key file has a passphrase, run `vintage.sh -d -i key.age backup.age`.
 The terminal asks for the passphrase. The program checks the whole key file in memory
-before it uses any key. The same works for `vintage.sh -e -i key.age` and `vintage.sh keygen -y key.age`.
+before it uses any key. The same works for `vintage.sh -e -i key.age -o FILE.age FILE` and `vintage.sh keygen -y key.age`.
 A pipe may supply the encrypted key file with `-i -`. Name the input file in that case.
 Type the passphrase at the terminal. Use at most 4094 bytes for a new
 passphrase. Linux can silently cut longer lines at 4095 bytes.
