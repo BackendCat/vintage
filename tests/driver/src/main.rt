@@ -1,3 +1,4 @@
+#![dialect(Rust)]
 //! Runs one call for each line of its input, `CALL ARGUMENT..`, and prints `ok RESULT..` or `none`, so that a script can
 //! compare the parts with published vectors. For tests only: it panics at input that it does not know. Bytes are written in
 //! hexadecimal, with `-` for none.
