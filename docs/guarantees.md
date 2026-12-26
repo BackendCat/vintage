@@ -1,6 +1,6 @@
 # What vintage promises
 
-The rows are about version 0.2.0. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
+The rows describe this source tree. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
 proved functions and never panics. What it does with files, screen and input is tested, not proved. Tests are in `tests/`, with their section
 behind the name.
 
@@ -19,6 +19,21 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | A file that is valid within the limits is taken: `decrypt` gives a content exactly if the file is valid and has this content | proof | `decrypt` (`IsReadable` in `specs/Lib.antt`) |
 | age 1.4.0 and rage 0.13.0 read what this program writes, and the other way round, as bytes and as text, for both kinds of keys | tests at 63 sizes, 25 of them by chance; a passphrase at one size and only with age | `compare.py` |
 | All 147 vectors of age's test suite end as they have to | tests | `vectors.py` |
+
+**Working on pieces in parallel**
+
+The regular streaming interface uses `push` and `finish`. To use workers, give `Sealer::prepare` at most 65536 bytes per call.
+Seal each returned piece and write the results in order before writing the tail from `finish`.
+
+For binary input, `Opener::into_pieces` hands off to a `PieceReader` once the header and nonce are in.
+Give `PieceReader::prepare` at most 65536 bytes per call. Run `checked` on every job it returns.
+Wait for results in input order. On any failure, discard later results and abandon the reader.
+Never release a result before all earlier checks have succeeded. `last_piece` checks the tail alone.
+A successful tail says nothing about a skipped check.
+
+The proof of each step is in [Deferred.antt](../payload/lemmas/Deferred.antt).
+The command line program may read ahead. Its queue order, output on error and progress on paused pipes are
+tested in [ordered.py](../tests/ordered.py) against a saved program. The scheduler has no formal proof.
 
 **Notice what is wrong**
 
@@ -147,7 +162,7 @@ About files:
 About the program:
 
 - **Times and traces.** Nothing proves that times don't depend on a secret, or that it is wiped from memory.
-- **Speed.** Bytes take about four times as long as in age, and reading text four to six times.
+- **Speed.** This depends on the number of available cores and how fast the input and output can move.
 - **A passphrase typed safely without `vintage.sh`.** The program refuses at a terminal that shows it. One `vintage.sh` runs at a terminal at a time, if the system
   has `ps` and `flock`. A `kill` for the script alone counts only once the line is typed.
 - **SSH keys, plugins, and files of keys that are encrypted.** Use age. Or `vintage.sh -d keys.age | vintage -d -i - FILE`.

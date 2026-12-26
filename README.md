@@ -14,7 +14,7 @@ Encrypts files in the format of [age](https://age-encryption.org), in [Rattle](h
 
 Not made or endorsed by the authors of age. Files go both ways between it, age 1.4.0 and [rage](https://github.com/str4d/rage) 0.13.0, as tests show.
 
-**Which one?** For daily work take age: far more people use it, it is faster, and it has more systems, plugins and SSH keys. Take this as a second program whose handling of the format is proved, or for a library in Rattle.
+**Which one?** For daily work take age: far more people use it, and it has more systems, plugins and SSH keys. Take this as a second program whose handling of the format is proved, or for a library in Rattle.
 
 ## Example
 
@@ -95,7 +95,7 @@ fn open_by_parts<'a>(
 
 ## Install
 
-You need x86-64 Linux with AVX2.
+You need x86-64-v3 Linux with AVX2 enabled.
 
 ```sh
 curl -LO https://github.com/BackendCat/vintage/releases/download/v0.2.0/vintage-0.2.0-linux-x86_64.tar.gz
@@ -161,7 +161,7 @@ What the terminal program does with files and the screen is tested, not proved. 
 - **At most 1024 recipients** for a file, since age reads no more.
 - **Stricter than age.** A few files that break the format open only there.
 - **Passphrases** by others can cost 1 GiB of memory (2^20 rounds), and more with `--max-work-factor N`.
-- **Slower:** about 260 MiB/s on a laptop, and 60 to 75 when it reads text. age is about four times as fast, and rage three times.
+- The source build uses up to three workers for large binary files. It reads armored text on one thread.
 - **No** SSH keys, plugins, or files of keys that are encrypted.
 - `kill -9` or a power cut can leave a hidden file `.vintage-...` with decrypted content or a key beside the output.
 - Nothing proves that times don't depend on secrets, or that memory is wiped.
