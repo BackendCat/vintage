@@ -1,6 +1,7 @@
 """What the tests share: the programs, a folder of their own, a terminal for passphrases, and the counts."""
 
 import atexit
+import fcntl
 import os
 import pty
 import resource
@@ -83,7 +84,7 @@ def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambd
                                stderr=subprocess.PIPE, env=ENVIRONMENT, cwd=WORK, preexec_fn=take_terminal)
     # A small encrypted identity may be needed before the first prompt.
     if early_input is not None:
-        assert not given and len(early_input) <= 4096
+        assert not given and len(early_input) <= fcntl.fcntl(process.stdin, fcntl.F_GETPIPE_SZ)
         process.stdin.write(early_input)
         process.stdin.close()
         process.stdin = None
