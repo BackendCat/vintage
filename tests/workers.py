@@ -38,6 +38,10 @@ def opened(data):
     return vintage(*decrypting, given=data)[:2]
 
 
+def reason(data):
+    return vintage(*decrypting, given=data)[2].splitlines()[0]
+
+
 def leaves_the_old(what, found, status=1):
     hidden = [path.name for path in WORK.iterdir() if path.name.startswith(".vintage-")]
     check(what, (found, out.read_bytes(), hidden), (status, b"old", []))
@@ -60,10 +64,32 @@ for one in 1, 5, 17:
     check(f"pieces {one} and {one + 1} are swapped", opened(swapped), (3, content[:one * PIECE]))
     check(f"piece {one} is missing", opened(sealed[:first] + sealed[second:]), (3, content[:one * PIECE]))
     check(f"cut behind piece {one}", opened(sealed[:second]), (3, content[:one * PIECE]))
-status, output, error = vintage(*decrypting, given=sealed + sealed)
-check("two files in a row", (status, output, "behind the end" in error or "end" in error), (3, content[:(COUNT - 1) * PIECE], True))
+check("two files in a row", opened(sealed + sealed), (3, content[:(COUNT - 1) * PIECE]))
+third = start + 3 * SEALED
+three = vintage(*encrypting, given=content[:3 * PIECE])[1]
+for text, data in {"was damaged": sealed[:third] + bytes(SEALED) + sealed[third + SEALED:], "the file was cut": sealed[:third], "behind the end": three + b"x"}.items():
+    check(f"the message says: {text}", text in reason(data))
 status, output, error = run("sh", "-c", f'cat plain plain | "$VINTAGE" -r {recipient} | "$VINTAGE" -d -i keys.txt')
 check("two contents in a row", (status, output == content * 2), (0, True))
+
+
+
+# The file is read last, in parts of 65536 bytes and once more for its end.
+run(STRACE, "-f", "-qq", "-o", trace, "--trace=read", PROGRAM, *decrypting, file)
+earlier = trace.read_text().count("read(") - (-(-len(sealed) // 65536) + 1)
+
+
+def before_a_read_error(path):
+    """The eighth read of the file fails, as with a broken disk, while pieces of the others are still at work."""
+    return run(STRACE, "-f", "-qq", "-o", trace, "--trace=read", f"--inject=read:error=EIO:when={earlier + 8}", PROGRAM, *decrypting, path)
+
+
+status, output, error = before_a_read_error(file)
+check("a read error: what was read before still comes out", (status, output == content[:(7 * PIECE - start - 1) // SEALED * PIECE]), (3, True))
+check("a read error: the message says so", str(file) in error)
+damaged = written("damaged", sealed[:start + 5 * SEALED] + bytes(SEALED) + sealed[start + 6 * SEALED:])
+status, output, error = before_a_read_error(damaged)
+check("a damaged piece before a read error is the one that is told", (status, output, "was damaged" in error), (3, content[:5 * PIECE], True))
 
 # ---- Fewer threads
 
