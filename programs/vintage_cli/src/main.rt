@@ -134,7 +134,7 @@ fn keys(to: &To) -> Result<Vec<PublicKey>, Failure> {
         keys.extend(recipients(path)?);
     }
     for path in &to.identity_files {
-        keys.extend(identities(key_files::named(path), arguments::USUAL_WORK)?.iter().filter_map(public_of));
+        keys.extend(identities(key_files::named(path), None)?.iter().filter_map(public_of));
     }
     Ok(keys)
 }
@@ -191,7 +191,7 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
     } else {
         let mut all = Vec::new();
         for path in &from.identity_files {
-            all.extend(identities(key_files::named(path), from.most_work)?);
+            all.extend(identities(key_files::named(path), Some(from.most_work))?);
         }
         all
     };
@@ -427,7 +427,7 @@ fn new_key(output: Option<PathBuf>, is_hybrid: bool) -> Result<(), Failure> {
 
 fn public_keys(call: &Call) -> Result<(), Failure> {
     check_files(call, &[])?;
-    let identities = identities(call.input.as_deref(), arguments::USUAL_WORK)?;
+    let identities = identities(call.input.as_deref(), None)?;
     let text: String = identities.iter().filter_map(public_of).map(|key| format!("{}\n", key.text())).collect();
     write_text(call.output.as_deref(), &text)
 }

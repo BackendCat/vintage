@@ -95,11 +95,9 @@ pub fn recipients(path: &Path) -> Result<Vec<PublicKey>, Failure> {
 }
 
 /// The keys of a file of secret ones. `None` is the standard input.
-pub fn identities(path: Option<&Path>, most_work: u8) -> Result<Vec<Identity>, Failure> {
+pub fn identities(path: Option<&Path>, decryption_limit: Option<u8>) -> Result<Vec<Identity>, Failure> {
     let (text, file) = whole(path, MOST_BYTES)?;
-    if let Some(path) = path && file.status().is_some_and(Status::others_read) {
-        note(&format!("warning: others on this computer may read {}. `chmod 600` keeps them out", shown(path)));
-    }
+    let readable = file.status().is_some_and(Status::others_read);
     let bytes = if text.starts_with(b"-----BEGIN AGE ENCRYPTED FILE-----") {
         let (reader, decoded) = armor::Reader::new().push(&text).map_err(crate::of_armor)?;
         reader.finish().map_err(crate::of_armor)?;
@@ -107,6 +105,9 @@ pub fn identities(path: Option<&Path>, most_work: u8) -> Result<Vec<Identity>, F
     } else if text.starts_with(b"age-encryption.org/") {
         text
     } else {
+        if let Some(path) = path && readable {
+            note(&format!("warning: others on this computer may read {}. `chmod 600` keeps them out", shown(path)));
+        }
         return lines(&text, path, identity);
     };
     let name = path.map_or("the standard input".to_string(), shown);
@@ -115,9 +116,17 @@ pub fn identities(path: Option<&Path>, most_work: u8) -> Result<Vec<Identity>, F
         return Err(refused(format!("{name}: a file of keys must be locked with a passphrase")));
     }
     // Do not use any key until the whole list, including its end, has been checked.
+    if path.is_some() && readable {
+        note(&format!("others on this computer may read the encrypted file {name}. Use chmod 600 to restrict access"));
+    }
     let secret = Identity::Passphrase(crate::asking::for_keys(&name)?);
-    let opened = vintage::decrypt(&bytes, &[secret], most_work)
-        .map_err(|why| refused(format!("{name}: {}", crate::in_words(why, true))))?;
+    let limit = decryption_limit.unwrap_or(crate::arguments::USUAL_WORK);
+    let opened = vintage::decrypt(&bytes, &[secret], limit).map_err(|why| {
+        if decryption_limit.is_none() && let vintage::Refused::TooCostly(work) = why {
+            return refused(format!("{name}: work factor {work} exceeds {limit}. Only -d accepts --max-work-factor"));
+        }
+        refused(format!("{name}: {}", crate::in_words(why, true)))
+    })?;
     lines(&opened, path, identity)
 }
 
