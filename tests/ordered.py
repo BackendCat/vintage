@@ -3,6 +3,7 @@
 import os
 import random
 import select
+import socket
 import subprocess
 import sys
 import time
@@ -45,6 +46,39 @@ for i in range(10):
         compare(f"cut {at}", file[:at])
 compare("two errors", file[:start + sealed] + bytes(sealed * 2) + file[start + sealed * 3:])
 compare("trailing", file + b"x")
+
+
+def read_error(executable, data):
+    # After these bytes the next read returns EAGAIN. Keep the sending end open.
+    source, writer = socket.socketpair()
+    with source, writer:
+        source.setblocking(False)
+        writer.settimeout(3)
+        writer.sendall(data)
+        result = subprocess.run([executable, "-d", "-i", identity], cwd=WORK, env=ENVIRONMENT,
+                                stdin=source, capture_output=True, timeout=10)
+        return result.returncode, result.stdout, result.stderr
+
+
+prefix = file[:start + 2 * sealed + 1]
+for name, data, count in [
+    ("input error", prefix, 2),
+    ("bad tag before input error", prefix[:start + sealed] + bytes(sealed) + b"x", 1),
+]:
+    previous = read_error(old, data)
+    current = read_error(PROGRAM, data)
+    check(name, current == previous)
+    check(name + " prefix", current[1] == content[:piece * count])
+    check(name + " status", current[0] != 0)
+
+# File output must still roll back after a worker has written good pieces.
+target = WORK / "output"
+for i in (0, 1, 4, 8):
+    at = start + i * sealed
+    target.write_bytes(b"keep")
+    data = file[:at] + bytes([file[at] ^ 1]) + file[at + 1:]
+    status, out, _ = run(PROGRAM, "-d", "-i", identity, "-o", target, given=data)
+    check(f"rollback {i}", (status, out, target.read_bytes()), (1, b"", b"keep"))
 
 
 def waiting(args, prefix, count):
