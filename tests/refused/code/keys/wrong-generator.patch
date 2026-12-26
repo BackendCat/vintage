@@ -1,12 +1,11 @@
-Refused: | inl way ↦ inl (grind only (way.if-top-eq1-2.is), way.next-is ∙ way.next-2.is)
+Refused: (known.top.result / 2 % 2 * 642813548)
 --- a/src/lib.rt
 +++ b/src/lib.rt
-@@ -225,7 +225,7 @@
-         next ^= 0x3b6a_57b2;
-     }
-     if top / 2 % 2 == 1 {
--        next ^= 0x2650_8e6d;
-+        next ^= 0x2650_8e6c;
-     }
-     if top / 4 % 2 == 1 {
-         next ^= 0x1ea1_19fa;
+@@ -198,6 +198,6 @@
+ {
+     let top = state / (1 << 25);
+     let next = state % (1 << 25) * 32 ^ five as u32;
+-    next ^ top % 2 * 0x3b6a_57b2 ^ top / 2 % 2 * 0x2650_8e6d ^ top / 4 % 2 * 0x1ea1_19fa ^ top / 8 % 2 * 0x3d42_33dd
++    next ^ top % 2 * 0x3b6a_57b2 ^ top / 2 % 2 * 0x2650_8e6c ^ top / 4 % 2 * 0x1ea1_19fa ^ top / 8 % 2 * 0x3d42_33dd
+         ^ top / 16 % 2 * 0x2a14_62b3
+ }
