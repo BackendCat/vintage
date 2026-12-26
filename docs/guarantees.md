@@ -124,7 +124,11 @@ A program that uses the library can do the same. `push` and `finish` need none o
 | Decrypt from text, one processor | 82, 68 | 437, 392 |
 | Decrypt from text, four processors | 75, 68 | 456, 338 |
 
-On four processors, vintage takes about twice the processor time of age. A disk or a network that is slower than this hides the difference.
+On four processors, vintage takes about twice the processor time of age. A disk or a network that is slower than this hides the difference. A busy server with
+32 processors (AMD EPYC 9575F), through pipes, gave medians of 2345 against 1584 to encrypt and 2700 against 1567 to decrypt.
+
+The program takes a thread for each processor that it may run on, up to three beside the first. It doesn't look at the quota of a container: there it is not
+faster than its share, and nothing else changes. `taskset -c 0 vintage ...` keeps it to one thread, and takes the least processor time.
 
 ## The premises of a key
 
