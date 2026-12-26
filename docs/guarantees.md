@@ -179,7 +179,7 @@ About backups:
 
 About files:
 
-- **Who made a file.** Whoever has your public key can encrypt a file to you. Sign what matters, as with `ssh-keygen -Y sign`.
+- **Who made a file.** Anyone with your public key can encrypt to you. Sign with `ssh-keygen -Y sign -f KEY -n file FILE` using your SSH signing key.
 - **That nobody learns how large a file is, how many can open it, or that it is one.**
 - **That the plain file is gone after encrypting,** or that its name, dates and rights are kept.
 - **That the hidden file is private.** Whoever may read an old FILE can read the new one before its end was checked.
