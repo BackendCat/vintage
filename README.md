@@ -36,6 +36,7 @@ make-backup > new                                # stops here if it fails
 vintage -R backup.pub -o new.age new             # a new name, not the old backup
 vintage -d -i copy-of-key.txt new.age | cmp - new
 mv new.age backup.age                            # only now drop the old one
+rm new                                           # it is not encrypted
 ```
 
 | Call | |
