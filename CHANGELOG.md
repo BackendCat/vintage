@@ -2,6 +2,7 @@
 
 ## 0.4.1 - 2026-12-26
 
+- Refuse new terminal passphrases of 4095 bytes or more. Linux may have dropped the ending. Opening existing files is unchanged.
 - If no key opens a file, name at most eight other kinds of recipients. Listing 100,000 kinds used to take 11 seconds.
 
 ## 0.4.0 - 2026-12-26

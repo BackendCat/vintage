@@ -11,7 +11,7 @@ const SETTINGS_BYTES: usize = 36;
 const LOCAL_FLAGS: usize = 12;
 const ECHO: u8 = 8;
 const TCGETS: u32 = 0x5401;
-/// A terminal gives no longer line.
+/// Keep the original read limit for opening existing files.
 const MOST_BYTES: usize = 4096;
 
 /// Of a file that is there already.
@@ -26,14 +26,24 @@ pub fn for_keys(name: &str) -> Result<Vec<u8>, Failure> {
 /// For a new file. A typing error would lock it for good, so it is asked for twice.
 pub fn new_passphrase() -> Result<Vec<u8>, Failure> {
     let mut terminal = terminal()?;
-    let passphrase = line(&mut terminal, "new passphrase: ")?;
+    let passphrase = new_line(&mut terminal, "new passphrase: ")?;
     if passphrase.is_empty() {
         return Err(refused("the passphrase is empty"));
     }
-    if line(&mut terminal, "the same again: ")? != passphrase {
+    if new_line(&mut terminal, "the same again: ")? != passphrase {
         return Err(refused("these two are not the same"));
     }
     Ok(passphrase)
+}
+
+/// A Linux terminal in canonical mode drops bytes after the first 4095.
+/// A full line and the prefix of a longer line look the same.
+fn new_line(terminal: &mut File, prompt: &str) -> Result<Vec<u8>, Failure> {
+    let value = line(terminal, prompt)?;
+    if value.len() >= 4095 {
+        return Err(refused("the terminal may have cut the line short. Choose a passphrase of at most 4094 bytes"));
+    }
+    Ok(value)
 }
 
 /// The terminal, if it hides what is typed. The standard library can see that, but not change it.

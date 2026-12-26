@@ -22,6 +22,18 @@ check("a passphrase and keys", (status, "leave `-i` out" in error), (2, True))
 status, _, error, _ = at_terminal(PROGRAM, "-d", "--max-work-factor", "17", "word.age", typed=[b"word"])
 check("a passphrase that costs too much", (status, "--max-work-factor 18" in error, "256 MiB" in error), (1, True, True))
 
+# A full line can hide two different endings. Check both prompts.
+short = b"x" * 4094
+full = short + b"x"
+for typed in ([full, full], [full + b"a", full + b"b"], [short, full]):
+    status, _, error, _ = at_terminal(PROGRAM, "-p", "-o", "never.age", plain, typed=typed)
+    check(f"terminal limit: {list(map(len, typed))}", (status, "4094 bytes" in error), (1, True))
+expects("long.age")
+status, _, _, _ = at_terminal(PROGRAM, "-p", "-o", "long.age", plain, typed=[short, short])
+check("just below the terminal limit", status, 0)
+status, output, _, _ = at_terminal(PROGRAM, "-d", "long.age", typed=[short])
+check("open with 4094 bytes", (status, output == content), (0, True))
+
 # ---- The terminal shows what is typed after all
 
 status, _, error, _ = at_terminal(PROGRAM, "-p", "-o", "never.age", plain, typed=[b"word", b"word"], before_typing=lambda terminal: set_echo(terminal, True))

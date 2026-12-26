@@ -94,7 +94,9 @@ If your key file has a passphrase, run `vintage.sh -d -i key.age backup.age`.
 The terminal asks for the passphrase. The program checks the whole key file in memory
 before it uses any key. The same works for `vintage.sh -e -i key.age` and `vintage.sh keygen -y key.age`.
 A pipe may supply the encrypted key file with `-i -`. Name the input file in that case.
-Type the passphrase at the terminal. Only decryption accepts `--max-work-factor`.
+Type the passphrase at the terminal. Use at most 4094 bytes for a new
+passphrase. Linux can silently cut longer lines at 4095 bytes.
+Opening existing files has the same limit as before. Only decryption accepts `--max-work-factor`.
 Use a separate public key file with `-R` for unattended backups.
 
 `-a` writes text for mail. `--help` has the rest. Options are those of age and age-keygen 1.4.0, without `-j` for plugins.
