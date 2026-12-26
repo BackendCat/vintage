@@ -13,8 +13,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
 TOOLS = Path(os.environ.get("VINTAGE_TOOLS", ROOT / ".cache/tools"))
-PROGRAM = Path(os.environ.get("VINTAGE", ROOT / ".scratch/unproved/vintage")).absolute()
-DRIVER = PROGRAM.with_name("driver")
+PROGRAM = Path(os.environ.get("VINTAGE", ROOT / ".scratch/unproved/vintage_cli")).absolute()
+DRIVER = Path(os.environ.get("VINTAGE_DRIVER", ROOT / ".scratch/unproved/driver"))
 SCRIPT = ROOT / "programs/vintage_cli/vintage.sh"
 AGE, AGE_KEYGEN = TOOLS / "age/age", TOOLS / "age/age-keygen"
 RAGE = TOOLS / "rage/rage"
