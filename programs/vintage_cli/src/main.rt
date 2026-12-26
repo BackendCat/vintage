@@ -9,13 +9,14 @@ mod failure;
 mod input;
 mod key_files;
 mod output;
+mod rights;
 mod words;
 
 use arguments::{Call, From, Request, To, USAGE, request};
 use asking::{new_passphrase, passphrase};
 use failure::{Failure, note, refused, wrong_call};
 use header::Stanza;
-use input::{Input, Stop};
+use input::{Input, Stop, are_same};
 use key_files::{PublicKey, identities, new_pair, public_of, recipient, recipients};
 use output::{Output, write_new};
 use randomness::random_key;
@@ -63,7 +64,8 @@ fn encrypt(call: &Call, to: &To) -> Result<(), Failure> {
     if call.output.is_none() && !to.is_text && io::stdout().is_terminal() {
         return Err(wrong_call("this would fill the terminal with signs that nobody can read. Take `-o`, `--armor` or a pipe"));
     }
-    let mut input = opened(call)?;
+    check_output(call, &[&to.recipient_files, &to.identity_files])?;
+    let mut input = Input::open(call.input.as_deref())?;
     let (recipients, names) = if to.has_passphrase {
         (Recipients::Passphrase { passphrase: new_passphrase()?, work: NEW_WORK }, Vec::new())
     } else {
@@ -161,7 +163,8 @@ fn for_whom(keys: Vec<PublicKey>) -> Result<Recipients, Failure> {
 }
 
 fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
-    let mut source = Source { input: opened(call)?, armor: None, has_begun: false };
+    check_output(call, &[&from.identity_files])?;
+    let mut source = Source { input: Input::open(call.input.as_deref())?, armor: None, has_begun: false };
     let mut stop = Stop::new();
 
     // The first lines say whether to ask for a passphrase.
@@ -336,6 +339,7 @@ fn new_key(output: Option<PathBuf>, is_hybrid: bool) -> Result<(), Failure> {
 }
 
 fn public_keys(call: &Call) -> Result<(), Failure> {
+    check_output(call, &[])?;
     let identities = identities(call.input.as_deref())?;
     let text: String = identities.iter().filter_map(public_of).map(|key| format!("{}\n", key.text())).collect();
     let mut stop = Stop::new();
@@ -344,12 +348,19 @@ fn public_keys(call: &Call) -> Result<(), Failure> {
     output.close(done)
 }
 
-fn opened(call: &Call) -> Result<Input, Failure> {
-    let input = Input::open(call.input.as_deref())?;
-    if call.output.as_ref().is_some_and(|output| input.is_same_as(output)) {
-        return Err(wrong_call("the input and the output are the same file"));
+/// The output takes the place of nothing that is read: a key file would be lost, with all that it opens.
+fn check_output(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
+    if let Some(output) = &call.output {
+        if call.input.as_ref().is_some_and(|input| are_same(input, output)) {
+            return Err(wrong_call("the input and the output are the same file"));
+        }
+        for path in key_files.iter().flat_map(|paths| paths.iter()) {
+            if are_same(path, output) {
+                return Err(wrong_call("the output is one of the files with the keys, which would be lost"));
+            }
+        }
     }
-    Ok(input)
+    Ok(())
 }
 
 fn print(text: &str) -> Result<(), Failure> {

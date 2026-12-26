@@ -74,6 +74,10 @@ is_wrong("keygen", "extra", word="only with `-y`")
 is_wrong("keygen", "-r", recipient, word="takes only")
 is_wrong("-r", recipient, "-o", plain, plain, word="the same file")
 is_wrong("-d", "-i", keys, "-o", file, "./file.age", word="the same file")
+for options in (["-d", "-i", keys, "-o", keys, file], ["-e", "-i", keys, "-o", "keys.txt", plain], ["-R", keys, "-o", keys, plain]):
+    is_wrong(*options, word="would be lost")
+is_wrong("keygen", "-y", "-o", "./keys.txt", keys, word="the same file")
+check("the keys are still there", vintage("-d", "-i", keys, file)[:2], (0, content))
 
 for options in (["-d", "-i", keys], ["--decrypt", "--identity", keys], ["-decrypt", f"-identity={keys}"], ["--decrypt", f"--identity={keys}"]):
     check(f"{options[0]}: long, short and with `=`", vintage(*options, file)[:2], (0, content))
@@ -166,6 +170,16 @@ out = written("out", b"old")
 out.chmod(0o640)
 check("over an old file", vintage("-d", "-i", keys, "-o", out, file)[:2], (0, b""))
 check("over an old file: its content and mode", (out.read_bytes(), stat.S_IMODE(out.stat().st_mode)), (content, 0o640))
+subprocess.run(["setfacl", "-m", "u:1:r", out], check=True)
+rights = run("getfacl", "-c", out)[1]
+check("over an old file with an access list", vintage("-d", "-i", keys, "-o", out, file)[:2], (0, b""))
+check("over an old file: its access list", (b"user:bin:r--" in rights or b"user:daemon:r--" in rights, run("getfacl", "-c", out)[1]), (True, rights))
+subprocess.run(["setfacl", "-b", out], check=True)
+other_groups = [group for group in os.getgroups() if group != os.getgid()]
+if other_groups:
+    os.chown(out, -1, other_groups[0])
+    check("over an old file of another group", vintage("-d", "-i", keys, "-o", out, file)[:2], (0, b""))
+    check("over an old file: its group", (out.stat().st_gid, stat.S_IMODE(out.stat().st_mode)), (other_groups[0], 0o640))
 (WORK / "link").symlink_to("out")
 out.write_bytes(b"old")
 check("through a link", vintage("-d", "-i", keys, "-o", "link", file)[:2], (0, b""))
@@ -227,6 +241,9 @@ for number in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
         process.stdin.flush()
         while not any(path.name.startswith(".vintage-") for path in WORK.iterdir()):
             time.sleep(0.01)
+        # The system takes a process from its user if it may leave no core file. Then no other program of theirs can read it.
+        owners = [os.stat(f"/proc/{number_of}/mem").st_uid for number_of in (os.getpid(), process.pid)]
+        check("a core file and other programs don't get the memory", owners, [os.getuid(), 0])
         process.send_signal(number)
         error = process.communicate()[1].decode()
         check(f"signal {number}, {output}", (process.returncode, "interrupted" in error, out.read_bytes()), (1, True, b"old"))

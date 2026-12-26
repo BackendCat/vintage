@@ -5,10 +5,11 @@
 
 use crate::failure::{Failure, NOT_WHOLE, at, refused, shown};
 use crate::input::Stop;
+use crate::rights::Rights;
 use randomness::random_key;
-use std::fs::{self, File, OpenOptions, Permissions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 const FOR_ALL: u32 = 0o666;
@@ -99,15 +100,15 @@ impl Output {
 fn place(path: &Path, stop: &mut Stop) -> Result<Place, Failure> {
     let failed = |error: io::Error| at(path, &error);
     // So that a link stays one, and what it leads to is replaced.
-    let (path, old_mode) = match fs::canonicalize(path) {
+    let (path, rights) = match fs::canonicalize(path) {
         Ok(real) => {
             // It fails for a folder, and for a file that is protected.
             let file = OpenOptions::new().write(true).open(&real).map_err(failed)?;
-            let status = file.metadata().map_err(failed)?;
-            if !status.is_file() {
+            if !file.metadata().map_err(failed)?.is_file() {
                 return Ok(Place::Stream(file, real));
             }
-            (real, Some(status.mode() & 0o777))
+            let rights = Rights::of(&file).map_err(failed)?;
+            (real, Some(rights))
         }
         Err(error) if error.kind() == ErrorKind::NotFound && fs::symlink_metadata(path).is_err() => (path.to_path_buf(), None),
         Err(error) => return Err(failed(error)),
@@ -124,14 +125,15 @@ fn place(path: &Path, stop: &mut Stop) -> Result<Place, Failure> {
     let hidden = folder.join(format!(".vintage-{digits}"));
 
     stop.listen()?;
-    let mode = if old_mode.is_some() { FOR_OWNER } else { FOR_ALL };
+    let mode = if rights.is_some() { FOR_OWNER } else { FOR_ALL };
     let file = OpenOptions::new().write(true).create_new(true).mode(mode).open(&hidden).map_err(|error| {
         refused(format!("{}: no new file can be made in this folder, and the output is one until it is whole: {error}", shown(&folder)))
     })?;
-    if let Some(mode) = old_mode {
-        if let Err(error) = file.set_permissions(Permissions::from_mode(mode)) {
+    if let Some(rights) = rights {
+        if let Err(error) = rights.give(&file) {
             let _ = fs::remove_file(&hidden);
-            return Err(failed(error));
+            let path = shown(&path);
+            return Err(refused(format!("{path}: a new file can't get the owner and the rights of this one, so take another name: {error}")));
         }
     }
     Ok(Place::Hidden(Hidden { file, hidden, path, folder }))

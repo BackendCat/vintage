@@ -78,12 +78,12 @@ impl Input {
             return Ok(part);
         }
     }
+}
 
-    /// Whether `path` stands for the file that is read here.
-    pub fn is_same_as(&self, path: &Path) -> bool {
-        let (Some(file), Ok(other)) = (&self.file, std::fs::metadata(path)) else { return false };
-        other.is_file() && file.metadata().is_ok_and(|own| (own.dev(), own.ino()) == (other.dev(), other.ino()))
-    }
+/// Whether both are names of one file.
+pub fn are_same(one: &Path, other: &Path) -> bool {
+    let (Ok(one), Ok(other)) = (std::fs::metadata(one), std::fs::metadata(other)) else { return false };
+    one.is_file() && (one.dev(), one.ino()) == (other.dev(), other.ino())
 }
 
 /// All of a small file, such as one of keys.
