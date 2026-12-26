@@ -48,9 +48,10 @@ standard output, a device or a pipe, each part goes out as soon as it was checke
 at the status before you use what came:
 
 ends with 0  it was done
-          1  it failed, and nothing came out, unless the message says that the file is there
+          1  it failed, and nothing came out: OUTPUT is as it was
           2  the call is wrong, and nothing was written
-          3  what came out may not be whole: throw it away
+          3  what came out, if anything, may not be whole: throw it away
+          4  OUTPUT is written and whole, but its folder can't be synced, so it may not survive a power cut
 
 If a signal ended it, for instance because memory ran out, use nothing of what came";
 

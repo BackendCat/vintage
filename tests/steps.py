@@ -79,15 +79,15 @@ for name, (arguments, has_old, is_whole, is_private) in works.items():
 
         begin()
         status, _, error = traced(arguments, f"--trace={call}", f"--inject={call}:error=EIO:when={count}")
-        is_there = status == 0 or "is there and whole" in error
+        is_there = status in (0, 4)
         check(f"{where}: failed with {status}: {error.strip()[-200:]}", is_new_and_whole() if is_there else is_unchanged())
-        check(f"{where}: failed, and the status is 0 or 1", status in (0, 1))
+        check(f"{where}: failed, and the status is 0, 1 or 4", status in (0, 1, 4))
         check(f"{where}: failed, and nothing is left over", [path.name for path in folder.iterdir() if path != output], [])
 
     begin()
     last_sync = done.count("fsync")
     status, _, error = traced(arguments, "--trace=fsync", f"--inject=fsync:error=EIO:when={last_sync}")
-    check(f"{name}: the folder can't be synced", (status, "may not survive a power cut" in error, is_new_and_whole()), (1, True, True))
+    check(f"{name}: the folder can't be synced", (status, "may not survive a power cut" in error, is_new_and_whole()), (4, True, True))
     if not has_old:
         begin()
         status, _, error = traced(arguments, "--trace=renameat2", "--inject=renameat2:error=EINVAL:when=1")

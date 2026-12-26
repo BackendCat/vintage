@@ -3,7 +3,7 @@
 //! A file is written under a hidden name in the same folder, and gets its own name only when it is whole and on the disk. So
 //! until then what was there stays. Whatever isn't a regular file, such as a pipe, gets each part at once.
 
-use crate::failure::{Failure, NOT_WHOLE, at, refused, shown};
+use crate::failure::{Failure, NOT_SYNCED, NOT_WHOLE, at, refused, shown};
 use crate::input::Stop;
 use crate::renaming::{is_unsupported, rename_new};
 use crate::rights::Rights;
@@ -100,7 +100,7 @@ impl Output {
                     if !self.has_sent {
                         return failure;
                     }
-                    let message = format!("{}\nwhat came out is not whole. Throw it away", failure.message);
+                    let message = format!("{}\nwhat came out, if anything, may not be whole. Throw it away", failure.message);
                     Failure { message, status: NOT_WHOLE }
                 });
             }
@@ -112,10 +112,9 @@ impl Output {
         match named {
             // Only now is the name on the disk too.
             Ok(()) => File::open(&folder).and_then(|folder| folder.sync_all()).map_err(|error| {
-                refused(format!(
-                    "{} is there and whole, but it may not survive a power cut, since its folder can't be synced: {error}",
-                    shown(&path)
-                ))
+                let path = shown(&path);
+                let message = format!("{path} is written and whole, but may not survive a power cut, since its folder can't be synced: {error}");
+                Failure { message, status: NOT_SYNCED }
             }),
             Err(mut failure) => {
                 if let Err(error) = fs::remove_file(&hidden) {

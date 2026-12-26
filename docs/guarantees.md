@@ -37,21 +37,21 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 |---|---|---|
 | Each file has its own key, and no secret is used for two things: the key of the file, the start of its content and each recipient get their own, and each piece its own number | proof that each drawn secret goes to one place; that they differ is the system's work | `encrypt` (`IsEncrypted`, `AreDrawn`) |
 | No secret is taken as an argument of the program | there is no option for it | `--help` |
-| `keygen -o` and `keygen -y -o` give a file its name only when it is whole and on the disk, for its owner alone from the first step on. It replaces nothing, and where the file system can't make sure of that, no key is written | tests that stop the program, or let the system fail, at each step | `steps.py` |
+| `keygen -o` and `keygen -y -o` give a file its name only when it is whole and on the disk, for its owner alone from the first step on. It replaces nothing, and where the file system can't make sure of that, no file gets the name | tests that stop the program, or let the system fail, at each step | `steps.py` |
 | A passphrase that the terminal showed is refused: the program looks before it asks and behind each line. For a new file it is asked for twice and is not empty | tests | `passphrases.py` |
 | A message never repeats what stands behind `AGE-SECRET-KEY-` or `AGE-PLUGIN-`, wherever that was given | tests | `program.py`, A secret key where it doesn't belong |
 | A warning comes for a file of keys that others can read, also if `keygen > FILE` writes it | tests | `program.py`, Keys; `outputs.py`, Others may read a new key |
 | `keygen` makes keys for MLKEM768-X25519, which is [meant to](#what-we-rely-on) hold against a quantum computer too. One of the old kind brings a warning at each use | tests | `program.py`, Keys |
 | A crash leaves no core file, and other programs of the user can't read the memory of this one | tests, by whom the kernel lets at the memory | `outputs.py`, Interrupted |
 
-**Leave other files alone**
+**Leave other files alone** (FILE is a regular file, or not there yet; a pipe or a device behind `-o` is a stream)
 
 | Promise | Held by | Where |
 |---|---|---|
 | With `-o FILE`, nothing appears under that name before all of it was checked and is on the disk. Until then an old FILE stays as it was | tests | `outputs.py`, Where the output goes |
-| The same if it is refused, the disk is full, a limit for the size of files is reached (`ulimit -f`), or the program is stopped by Ctrl+C, `kill`, a closed terminal, SIGUSR1 or SIGUSR2. Nothing is left over then | tests; the full disk by that limit and by a write that fails | `outputs.py`, Where the output goes, Interrupted; `steps.py` |
+| The same if it is refused, the disk is full, a limit for the size of files is reached (`ulimit -f`), or the program is stopped by Ctrl+C, `kill`, a closed terminal, SIGUSR1 or SIGUSR2. Nothing is left over then, or the message names the hidden file that can't be removed | tests; the full disk by that limit and by a write that fails | `outputs.py`, Where the output goes, Interrupted; `steps.py` |
 | Wherever the program is killed, the output has its old content or all of the new one | tests that kill it at each step; not a power cut | `steps.py` |
-| If the folder can't be synced, the new file is there, the status is 1, and the message says that it may not survive a power cut | tests | `steps.py`; `outputs.py`, Where the output goes |
+| If the folder can't be synced, the new file is there and whole, and the status is 4: it may not survive a power cut | tests | `steps.py`; `outputs.py`, Where the output goes |
 | A signal that is ignored when the program starts, as by `nohup`, doesn't stop it, if `/proc` is there to tell | tests | `outputs.py`, Interrupted |
 | A FILE that is replaced keeps its owner, its group, what each may read, write and execute, and its access list. If the new one can't get them, it is refused | tests for all but the owner, which would need root | `outputs.py`, Where the output goes |
 | A decrypted file that is new can be read and written by its owner alone. Other outputs get the rights that the system gives to new files | tests | the same |
@@ -64,7 +64,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 
 | Promise | Held by | Where |
 |---|---|---|
-| Status 0: done, and an output with `-o` is on the disk. 1: it failed, and nothing came out, unless the message says that the file is there. 2: the call is wrong, and nothing was written, though the input may have been read. 3: what went to a pipe, a device or behind `>` may not be whole, or may be nothing at all | tests | `program.py`, `outputs.py`, `damage.py`, `vectors.py` |
+| Status 0: done, and a regular file of `-o` is on the disk. 1: it failed, nothing came out, and under the name of `-o` all is as it was. 2: the call is wrong, and nothing was written, though the input may have been read. 3: what went to a pipe, a device or behind `>` may not be whole, or may be nothing at all. 4: the file of `-o` is written and whole, but may not survive a power cut | tests | `program.py`, `outputs.py`, `steps.py`, `damage.py`, `vectors.py` |
 | The standard input is never read for two things. What would come second would be empty | tests | `program.py`, The call |
 | If the standard input, output or error is closed, nothing is done: status 2. Else a message could get into a file | tests | `outputs.py`, A closed descriptor |
 | A message shows a control character of a name or a file as `?`, so it can't change what the terminal shows | tests | `program.py`, The call |
@@ -103,12 +103,12 @@ Each key pair of ML-KEM passes both checks of the standard, for every seed: `gen
 
 ## What we rely on
 
-- **AnTT and Rattle's compiler.** If wrong, the proofs may be, or the program is another one.
+- **AnTT and Rattle's compiler.** If wrong, so may be the proofs or the program.
 - **The definitions in `specs`** are those of the format and its standards. The tests with age and the
   vectors look for that. Those of ML-KEM, SHA-3 and X25519 are [by others](../third_party/README.md).
 - **X25519, ML-KEM, ChaCha20-Poly1305, HKDF, SHA-2, SHA-3 and scrypt.** That nobody opens or forges a file without the key is their promise, and nothing here
   proves it.
-- **The system's random bytes.** If they repeat, files give away what is in them.
+- **The system's random bytes.** If they repeat, files give away their content.
 - **The disk** keeps what it confirmed.
 - **What Rattle assumes:** its models of Linux and of an x86-64-v3 processor, and the contracts of its standard library, are right. Descriptors 0, 1 and 2 are open
   when the program starts. No other program changes its memory, and it opens no special file such as its own memory in `/proc`. Rattle's
@@ -118,32 +118,32 @@ Each key pair of ML-KEM passes both checks of the standard, for every seed: `gen
 
 About backups:
 
-- **That the input was whole.** If the program in front of the pipe fails, the pipe just ends, and half the content, or none, becomes a valid file. `pipefail` tells
-  of it too late for an old file under the same name. So write to a new name, and compare before you drop anything.
-- **That a file is the newest.** Of two calls with one output, the last to end wins, though it may have read first.
+- **That the input was whole.** If the program in front of the pipe fails, half the content, or none, becomes a valid file. `pipefail` tells
+  of it too late for an old file under the same name. So do as the script in the README. A power cut can undo its last step.
+- **That a file is the newest.** Of two calls that replace one file, the last to rename wins. They can have read before, or end, in another order.
 - **A way back if the key or the passphrase is lost.** Keep each secret key as long as there is a file for it, and try a copy of a new one on the other computer
   before you encrypt to it. New files need only the public keys in use (`-R`).
 - **That a passphrase works everywhere.** It needs a terminal, 256 MiB, and `--max-work-factor` 18 or more.
-- **That a damaged file can be repaired.** Nothing comes out from the damaged piece on.
+- **That a damaged file can be repaired.**
 
 About files:
 
-- **Who made a file.** Whoever has your public key can encrypt a file to you. Sign what matters, for instance with `ssh-keygen -Y sign` or minisign.
-- **That others don't learn how large a file is, how many can open it, or that it is one.**
-- **That the plain file is gone after encrypting,** or that the encrypted one has its name, dates or rights.
+- **Who made a file.** Whoever has your public key can encrypt a file to you. Sign what matters, as with `ssh-keygen -Y sign`.
+- **That nobody learns how large a file is, how many can open it, or that it is one.**
+- **That the plain file is gone after encrypting,** or that its name, dates and rights are kept.
+- **That the hidden file is private.** Whoever may read an old FILE can read the new one before its end was checked.
 - **That a replaced file keeps more than its rights.** Dates, extended attributes and special bits (setuid) go. A second hard link keeps the old content.
-- **An old file behind `>`.** The shell empties it before the program starts.
-- **That a file of keys is safe behind a pipe.** `cat key.txt | vintage keygen -y > key.txt` loses it, and the program can't see that.
-- **One moment of a file that changes** meanwhile.
+- **An old file behind `>`.** The shell empties it first.
+- **A file of keys behind a pipe.** `cat key.txt | vintage keygen -y > key.txt` loses it.
 - **That a content does no harm,** for instance to what a terminal shows.
 - **That nothing is left after `kill -9`, a power cut, too little memory, or a signal that isn't named above** (such as SIGALRM). A hidden file `.vintage-...` can
   stay beside the output. Delete it: it may hold decrypted content or a secret key.
 
 About the program:
 
-- **Times and traces.** Nothing proves that the time doesn't depend on a secret, or that a secret is wiped from memory. It can get into the swap.
-- **Speed.** Bytes take about four times as long as in age, and reading text four to six times (`tests/speed.py`).
+- **Times and traces.** Nothing proves that times don't depend on a secret, or that it is wiped from memory.
+- **Speed.** Bytes take about four times as long as in age, and reading text four to six times.
 - **A passphrase typed safely without `vintage.sh`.** The program refuses at a terminal that shows it. One `vintage.sh` runs at a terminal at a time, if the system
   has `ps` and `flock`. A `kill` for the script alone counts only once the line is typed.
-- **SSH keys, plugins, and files of keys that are encrypted.** Use age. For the last, `vintage.sh -d keys.age | vintage -d -i - FILE` works.
+- **SSH keys, plugins, and files of keys that are encrypted.** Use age. Or `vintage.sh -d keys.age | vintage -d -i - FILE`.
 - **Any other system than Linux on x86-64.**

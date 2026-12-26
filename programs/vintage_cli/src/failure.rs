@@ -6,6 +6,7 @@ use std::path::Path;
 pub const REFUSED: u8 = 1;
 pub const WRONG_CALL: u8 = 2;
 pub const NOT_WHOLE: u8 = 3;
+pub const NOT_SYNCED: u8 = 4;
 
 const SECRETS: [&str; 2] = ["AGE-SECRET-KEY-", "AGE-PLUGIN-"];
 
@@ -55,7 +56,8 @@ pub fn brief(text: &str) -> String {
     if text.chars().count() <= 32 { text } else { format!("{}[...]", text.chars().take(24).collect::<String>()) }
 }
 
-/// For a person, beside the output, which a program may read. Whoever doesn't read it loses nothing that the status says.
+/// For a person, on the standard error. If that can't be written, only the status is left. It says what came of the output, but
+/// neither why nor that a hidden file is left over.
 pub fn note(text: &str) {
     let _ = writeln!(io::stderr(), "vintage: {text}");
 }

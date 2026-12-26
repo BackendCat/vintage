@@ -94,7 +94,7 @@ for arguments in ["keygen"], ["keygen", "-y", keys]:
 folder.chmod(0o300)
 status, _, error = vintage("-d", "-i", keys, "-o", folder / "new", file)
 folder.chmod(0o700)
-check("a folder that can't be read, so not synced", (status, "may not survive a power cut" in error, (folder / "new").read_bytes()), (1, True, content))
+check("a folder that can't be read, so not synced", (status, "may not survive a power cut" in error, (folder / "new").read_bytes()), (4, True, content))
 (folder / "new").unlink()
 
 # ---- A file that is read is never written
