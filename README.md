@@ -44,7 +44,7 @@ To verify the build, sign in with `gh auth login`. After downloading, before unp
 curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.4.2/vintage-0.4.2-linux-x86_64.tar.gz{,.sha256}" &&
   sha256sum -c vintage-0.4.2-linux-x86_64.tar.gz.sha256 &&
   tar -xf vintage-0.4.2-linux-x86_64.tar.gz &&
-  cd vintage-0.4.2-linux-x86_64 &&
+  cd ./vintage-0.4.2-linux-x86_64 &&
   ./vintage keygen -o key.txt &&
   echo hello | ./vintage --encrypt -i key.txt -o notes.age
 ```
