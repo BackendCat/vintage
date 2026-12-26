@@ -97,10 +97,17 @@ def threads_of(options):
         # A pipe holds one piece, so somebody has to read while this writes.
         writer = threading.Thread(target=lambda: (process.stdin.write(sealed[:some]), process.stdin.flush()))
         writer.start()
+        # If a piece never comes, this ends the program, and the check below fails.
+        patience = threading.Timer(20, process.kill)
+        patience.start()
         came = process.stdout.read(6 * PIECE)
+        patience.cancel()
         writer.join()
-        count = len(os.listdir(f"/proc/{process.pid}/task"))
-        came += process.communicate(sealed[some:], timeout=30)[0]
+        count = len(os.listdir(f"/proc/{process.pid}/task")) if process.poll() is None else 0
+        try:
+            came += process.communicate(sealed[some:], timeout=30)[0]
+        except BrokenPipeError:
+            pass
     check("the pieces come while the input waits, and the rest behind them", (process.returncode, came == content), (0, True))
     return count
 
@@ -145,14 +152,14 @@ for number in signal.SIGINT, signal.SIGTERM:
     for arguments, given in (decrypting, sealed), (encrypting, content):
         for _ in range(12):
             out.write_bytes(b"old")
-            # The pieces come without end, so the signal meets it at work. `yes` would do for the text, but not for a file.
+            # The input stays open, so without the signal the program would wait for more.
             with subprocess.Popen([PROGRAM, *arguments, "-o", out], stdin=subprocess.PIPE, stderr=subprocess.PIPE, env=ENVIRONMENT, cwd=WORK) as process:
                 process.stdin.write(given[:start + chance.randrange(4, 30) * SEALED])
                 process.stdin.flush()
                 time.sleep(chance.random() / 500)
                 process.send_signal(number)
-                error = process.stderr.read()
-                leaves_the_old(f"signal {number}, {arguments[0]}", process.wait(30))
+                error = process.communicate(timeout=30)[1]
+                leaves_the_old(f"signal {number}, {arguments[0]}", process.returncode)
                 check(f"signal {number}, {arguments[0]}: it says so", b"interrupted" in error)
 
 report("workers")
