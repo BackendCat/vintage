@@ -196,7 +196,10 @@ About files:
 
 About the program:
 
-- **Times and traces.** Nothing proves that times don't depend on a secret, or that it is wiped from memory.
+- **Times and traces.** Nothing proves that times don't depend on a secret. We ran the calls of `tests/secret_time.txt` with the keys marked. In the machine code,
+  built by Rattle at 3237c14 for x86-64 with AVX2, no jump, address or division depended on a key, but for the answers that are listed there with their reasons. With a
+  passphrase, scrypt reads memory at places that depend on it, as RFC 7914 prescribes. Nothing is wiped: at the end of the program, keys were still in its memory.
+  No other program of yours can read that, but root can, and it can get into the swap.
 - **Speed.** [One laptop](#speed) says little about another machine.
 - **A passphrase typed safely without `vintage.sh`.** The program refuses at a terminal that shows it. One `vintage.sh` runs at a terminal at a time, if the system
   has `ps` and `flock`. A `kill` for the script alone counts only once the line is typed.

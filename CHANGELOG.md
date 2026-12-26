@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- Reading and writing a secret key no longer depends on its letters by a table or a branch. Before, a program on the same processor that watched the cache could learn
+  something about the key while vintage read its file. age has a table there too. Keys, files and calls are the same.
+- [What we do not promise](docs/guarantees.md) says what we looked at in the machine code, and what we did not.
+
 ## 0.4.1 - 2026-12-26
 
 - Refuse new terminal passphrases of 4095 bytes or more. Linux may have dropped the ending. Opening existing files is unchanged.
