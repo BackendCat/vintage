@@ -145,7 +145,7 @@ What the terminal program does with files and the screen is tested, not proved. 
 - **At most 1024 recipients** for a file, since age reads no more.
 - **Stricter than age.** A few files that break the format open there and are refused here, with a word on it.
 - **Passphrases** by others can cost 1 GiB of memory (2^20 rounds). For more, the refusal names `--max-work-factor N`, up to 24.
-- **Slower:** 230 to 350 MiB/s on a laptop. age is two to three times as fast, and four times with text.
+- **Slower:** about 260 MiB/s on a laptop, and 60 to 75 when it reads text. age is about four times as fast, and rage three times.
 - **No** SSH keys, plugins, or files of keys that are encrypted.
 - `kill -9` or a power cut can leave a hidden file `.vintage-...` with decrypted content beside the output.
 - Nothing proves that times don't depend on secrets, or that memory is wiped.

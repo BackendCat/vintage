@@ -124,7 +124,7 @@ If one failed, the file would be refused. No other content would come out.
 - **Anything after `kill -9`, a power cut, too little memory, or a signal that isn't named above** (such as SIGALRM or SIGXCPU), but this: the output has its old content or all of the new one. A hidden file `.vintage-...` can be left beside it. Delete
   it: it may hold decrypted content.
 - **Times and traces.** Nothing proves that the time doesn't depend on a secret, or that a secret is wiped from memory. It can get into the swap.
-- **Speed.** Bytes take two to three times as long as in age, and reading text four times. `tests/speed.py` measures it.
+- **Speed.** Bytes take about four times as long as in age, and reading text four to six times. `tests/speed.py` measures it.
 - **A passphrase typed safely without `vintage.sh`.** The program can't hide it, so it refuses at a terminal that shows it.
   One `vintage.sh` runs at a terminal at a time, so two in one pipe are refused, if the system has `ps` and `flock`. A `kill` for the script alone counts
   only once the line is typed.
