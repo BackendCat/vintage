@@ -21,7 +21,7 @@ Keep a separate copy of the key or passphrase. Without it you may lose the backu
 ## Example
 
 The note opens. Its first 200 bytes alone give `the file was cut`.
-**Check the exit status.** A pipe can receive plaintext before an error.
+[Install](#install) first. **Check the exit status.** A pipe can receive plaintext before an error.
 
 <!-- output of the next script -->
 ```text
@@ -31,7 +31,7 @@ $ head -c 200 notes.age | ./vintage --decrypt -i key.txt
 vintage: the end is missing: the file was cut
 ```
 
-The second call [exits 1](#backups-and-other-calls). [Install](#install) makes the key and note.
+The second call [exits 1](#backups-and-other-calls).
 
 ## Install
 
