@@ -4,6 +4,8 @@
 
 - Reading and writing a secret key no longer depends on its letters by a table or a branch. Before, a program on the same processor that watched the cache could learn
   something about the key while vintage read its file. age has a table there too. Keys, files and calls are the same.
+- ML-KEM and SHA-3 now really wipe their buffers. Their source did, but the compiler had left it out for those on the stack. Other secrets still
+  stay in memory.
 - [What we do not promise](docs/guarantees.md) says what we looked at in the machine code, and what we did not.
 
 ## 0.4.1 - 2026-12-26

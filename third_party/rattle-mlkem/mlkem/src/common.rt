@@ -15,6 +15,8 @@ pub(crate) enum Error {
     IncompatibleFormat,
 }
 
+// Each `black_box` below keeps the compiler from leaving out stores that nobody reads.
+
 /// SymCrypt's `wipe_slice`, which calls `SymCryptWipe`, for each element type that ML-KEM wipes.
 pub(crate) fn wipe_slice(pb_dst: &mut [u8])
     ensures { specs.all_zero pb_dst.new }
@@ -24,6 +26,7 @@ pub(crate) fn wipe_slice(pb_dst: &mut [u8])
         pb_dst[i] = 0;
         i += 1;
     }
+    let _ = core::hint::black_box(&*pb_dst);
 }
 
 pub(crate) fn wipe_slice_u16(pb_dst: &mut [u16])
@@ -35,6 +38,7 @@ pub(crate) fn wipe_slice_u16(pb_dst: &mut [u16])
         pb_dst[i] = 0;
         i += 1;
     }
+    let _ = core::hint::black_box(&*pb_dst);
 }
 
 pub(crate) fn wipe_slice_u32(pb_dst: &mut [u32])
@@ -45,6 +49,7 @@ pub(crate) fn wipe_slice_u32(pb_dst: &mut [u32])
         pb_dst[i] = 0;
         i += 1;
     }
+    let _ = core::hint::black_box(&*pb_dst);
 }
 
 /// Compares two byte slices, returning true if all bytes match. As in SymCrypt, it is written to
