@@ -1,7 +1,7 @@
 //! Poly1305, RFC 8439, section 2.5.
 //!
-//! The arithmetic is ported from `curdle` by Oddur Sigurdsson, https://github.com/oddurs/curdle, file `chacha_poly/src/lib.rt`,
-//! licensed MIT, with its proof of one step. A number is three limbs in base 2^44.
+//! The arithmetic is ported from `curdle` by Oddur Sigurdsson, https://github.com/oddurs/curdle, commit c8382e6, file
+//! `chacha_poly/src/lib.rt`, licensed MIT, with its proof of one step. A number is three limbs in base 2^44.
 //!
 //! What differs, and why: the code has a contract that the tag is the standard's, so the reading of a text and the last
 //! reduction have been written anew for short proofs. Neither branches on a secret.

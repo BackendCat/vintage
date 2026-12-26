@@ -62,7 +62,7 @@ pub enum Fault {
     Cut,
     /// Something stands behind the last piece.
     Longer,
-    /// A piece was changed, or stands in the wrong place.
+    /// A piece was changed, or cut, or stands in the wrong place.
     Damaged,
 }
 

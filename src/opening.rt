@@ -23,9 +23,9 @@ pub enum Refused {
     TooCostly(u8),
     /// The key fits, but the header was changed after it was written.
     ChangedHeader,
-    /// The content was changed, or its pieces are in another order.
+    /// The content was changed, its pieces are in another order, or it was cut inside a piece: these look the same.
     Changed,
-    /// The end is missing.
+    /// The end is missing: the file stops before the content or behind one of its pieces.
     Cut,
     /// Something was added behind the end.
     Longer,
