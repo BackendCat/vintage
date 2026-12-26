@@ -14,7 +14,7 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 | Promise | Held by | Where |
 |---|---|---|
 | What is encrypted with a passphrase opens with it, byte for byte, at every length below 2^104 bytes, if `most_work` is at least the `work` | proof | `with_passphrase` in `lemmas/RoundTrip.antt` |
-| What is encrypted to a key opens with its secret key, if both sides compute the same shared secret and no earlier stanza of the header opens too | proof, with these [two premises](#the-premises-of-a-key); tests for both | `with_key`, `with_hybrid_key`; `compare.py` |
+| What is encrypted to a key opens with its secret key if no earlier stanza opens too. Hybrid keys also need ML-KEM agreement | proof with [these premises](#the-premises-of-a-key), tests | `with_key`, `with_hybrid_key`, `compare.py` |
 | It makes no difference in which parts a file or a content comes | proof | `Sealer::push`, `Opener::push`, `finish`; `compare.py: in_parts` |
 | A file that is valid within the limits is taken: `decrypt` gives a content exactly if the file is valid and has this content | proof | `decrypt` (`IsReadable` in `specs/Lib.antt`) |
 | age 1.4.0 and rage 0.13.0 read what this program writes, and the other way round, as bytes and as text, for both kinds of keys | tests at 63 sizes, 25 of them by chance; a passphrase at one size and only with age | `compare.py` |
@@ -90,13 +90,16 @@ The proofs say that a file which is taken is right by its tags. They don't say t
 A passphrase needs one: whoever opens the file allows as much work as it was made with (`most_work` is at least `work`). The program makes files with 18 and
 opens up to 20. For a key, the theorems name what they need as arguments:
 
-- **Both sides of the key agreement get the same secret.** Two equations are assumed:
-  - For X25519 (`both_agree`, `CurveAgrees`): a fact of mathematics that is not proved here.
-  - For ML-KEM-768 (`LatticeAgrees`): decapsulation returns the sender's secret. [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203), table 1, gives the odds
-    that it doesn't as 2^-164.8.
+- **For hybrid keys only, ML-KEM-768 decapsulation returns the sender's secret** (`LatticeAgrees`).
+  [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203), table 1, gives the failure probability as 2^-164.8.
 - **No stanza in front of yours opens with your key** (`none_before`). If a key was given twice, take the first of its stanzas.
 
 Without them the theorems say nothing. What `decrypt` gives is the content of a valid file all the same.
+
+For ordinary and hybrid keys, the sender and owner get the same X25519 bytes.
+Ratchet's `curve/laws` proves this for the RFC function in the contracts.
+See `key_opens` in [Wrapping.antt](../recipients/lemmas/Wrapping.antt) and `both_agree` in [Agreement.antt](../hybrid/lemmas/Agreement.antt).
+Both sides still reject an all-zero result. Agreement alone cannot tell us who else can find the secret.
 
 Each key pair of ML-KEM passes both checks of the standard, for every seed: `generated_accepted` and `generated_public_checked` in
 [Agreement.antt](../hybrid/lemmas/Agreement.antt), with a proof [by Mike Kelly](../third_party/README.md).

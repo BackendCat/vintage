@@ -105,7 +105,10 @@ sha256sum -c vintage-0.1.0-linux-x86_64.tar.gz.sha256 && tar -xf vintage-0.1.0-l
 
 Whether GitHub built it from this repository: `gh attestation verify vintage-0.1.0-linux-x86_64.tar.gz --repo BackendCat/vintage`.
 
-Or build and prove it:
+The instructions below use vintage 0.1.0. The unreleased source needs ratchet 0.3.0 for the X25519 proof.
+Until that tag exists, use a local override for ratchet with `curve/laws`.
+
+To build and prove the release:
 
 1. Get [Bazelisk](https://bazel.build/install/bazelisk) as `bazel`, and Rattle at commit `3237c1496bb7566637d2bacf51c67d8c984d4e56` in `.cache/upstream`. [rattle-prebuilt](https://github.com/BackendCat/rattle-prebuilt) has it built.
 2. `bazel build //programs/vintage_cli`. The program is `bazel-bin/programs/vintage_cli/vintage_cli`.
@@ -147,7 +150,8 @@ Then put `"@vintage//:vintage"` in your `deps`.
 
 In a build with proofs, AnTT checks without axioms or gaps that:
 
-- **A round trip gives the content back,** in whatever parts it comes. With a passphrase, this needs only that `most_work` is at least the `work` it was made with. With a key, it needs that both sides compute the same shared secret, and that no part in front of yours opens with your key. The first is true for X25519 but not proved here, and fails for ML-KEM once in 2^164.8 files.
+- **A round trip gives the content back,** in whatever parts it comes. With a passphrase, this needs only that `most_work` is at least the `work` it was made with. With a key, no earlier stanza may open with it. Hybrid keys also need ML-KEM to give both sides the same secret.
+- **Both sides get the same X25519 bytes.** The unreleased version proves this for ordinary and hybrid keys. Both sides still reject an all-zero result. Agreement says nothing about who else can find the secret.
 - **`decrypt` gives a content exactly if the file is valid and has this content.** [specs](specs/Lib.antt) says what valid means.
 - **What comes out early is the beginning of the content,** also of a bad file.
 - **Each secret that is drawn goes to one place,** so no key meets a nonce twice while the system's random bytes don't repeat.

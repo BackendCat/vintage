@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Requires ratchet 0.3.0. Release vintage only after that version is available.
+- The round trip for ordinary and hybrid keys now proves X25519 agreement. Drop the curve equality from `with_key`
+  and `CurveAgrees` from `with_hybrid_key`. The all-zero check stays. Hybrid keys still need ML-KEM agreement.
+  Neither theorem proves secrecy.
 ## 0.1.0 - 2026-12-26
 
 The first version. [docs/guarantees.md](docs/guarantees.md) lists what it promises, and what holds each promise.
