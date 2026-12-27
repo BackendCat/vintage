@@ -2,6 +2,7 @@
 # Gets what the tests compare with, each at a fixed version and checked by its SHA-256, into `.cache/tools/`:
 # the programs age and rage as their authors released them, and published test vectors.
 set -euo pipefail
+unset CDPATH
 
 cd "$(dirname "$0")/.."
 mkdir -p .cache/tools

@@ -4,6 +4,7 @@
 # Rattle's library is linked into each program. Not every part of it is in this one, but all its licences are given, since
 # that is simpler to keep true than a choice. The same goes for the two libraries.
 set -euo pipefail
+unset CDPATH
 shopt -s lastpipe  # Keep the table of printed texts across pipelines.
 
 cd "$(dirname "$0")/.."

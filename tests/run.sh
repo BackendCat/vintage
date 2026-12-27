@@ -2,6 +2,7 @@
 # Builds the program without proofs and tests it, and its parts. Usage: tests/run.sh
 # VINTAGE names another program to test, such as the one that the proved build made. `tests/fetch.sh` has to run once before.
 set -euo pipefail
+unset CDPATH
 
 cd "$(dirname "$0")/.."
 tools/unproved.sh tests/driver

@@ -5,6 +5,7 @@
 # The compiler's checkout is `.cache/upstream`. Its built library is there too, or in the folder $RATTLE_LIBRARY.
 # The sources of passhash and ratchet are `.cache/passhash` and `.cache/ratchet`.
 set -euo pipefail
+unset CDPATH
 
 cd "$(dirname "$0")/.."
 upstream=.cache/upstream/rattle

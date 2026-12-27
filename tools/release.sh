@@ -6,6 +6,7 @@
 # for a release, and this script can't tell the two apart. PASSHASH and RATCHET name the folders of these libraries, at the
 # versions in MODULE.bazel.
 set -euo pipefail
+unset CDPATH
 
 cd "$(dirname "$0")/.."
 umask 022
