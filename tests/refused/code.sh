@@ -27,8 +27,10 @@ copy() {
 builds() { $build "${MODULE:-}//$work:$(basename "$1")" > "$log" 2>&1; }
 
 if [ $# = 0 ]; then
-  mapfile -t packages < <(cd $patches && find . -name '*.patch' -printf '%P\n' | xargs dirname | sort -u)
-  set -- "${packages[@]}"
+  found=$(cd "$patches" && find . -name '*.patch' -printf '%h\n' | sort -u)
+  [[ -n $found ]] || { echo "no patches in $patches" >&2; exit 1; }
+  mapfile -t packages <<< "$found"
+  set -- "${packages[@]#./}"
 fi
 failed=0
 count=0
@@ -42,6 +44,11 @@ for package in "$@"; do
     patch --quiet -d "$work" -p1 < "$patch"
     if builds "$package"; then
       echo "accepted: $patch" >&2
+      failed=1
+      continue
+    fi
+    if grep -qE '^Refused:[[:space:]]*$' "$patch"; then
+      echo "$patch names an empty refusal" >&2
       failed=1
       continue
     fi
