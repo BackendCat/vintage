@@ -35,5 +35,8 @@ fn main() -> ExitCode {
     let mut beginning = Vec::new();
     let cut = open_by_parts(file[..100_000].chunks(1000), &identities, |part| beginning.extend_from_slice(part));
     println!("{cut:?}, {} bytes, a beginning: {}", beginning.len(), text.as_bytes().starts_with(&beginning));
+    if opened.is_err() || content != text.as_bytes() || cut.is_ok() || beginning.is_empty() || !text.as_bytes().starts_with(&beginning) {
+        return ExitCode::FAILURE;
+    }
     ExitCode::SUCCESS
 }
