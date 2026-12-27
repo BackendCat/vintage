@@ -17,9 +17,18 @@ if stty -g >/dev/null 2>&1 </dev/tty; then
       exit 2
     fi
   fi
-  settings=$(stty -g </dev/tty)
-  trap 'stty "$settings" </dev/tty' EXIT
+  if ! settings=$(stty -g </dev/tty) || [ -z "$settings" ]; then
+    echo "vintage.sh: cannot save terminal settings" >&2
+    exit 1
+  fi
+  trap '
+    status=$?
+    if ! stty "$settings" </dev/tty; then
+      echo "vintage.sh: cannot restore terminal settings. Run stty sane at this terminal" >&2
+      [ "$status" != 0 ] || exit 1
+    fi
+  ' EXIT
   trap 'exit 130' HUP INT QUIT TERM
-  stty -echo </dev/tty
+  stty -echo </dev/tty || exit 1
 fi
 "$program" "$@"

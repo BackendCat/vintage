@@ -5,6 +5,11 @@ import shutil
 from kit import ENVIRONMENT, PROGRAM, SCRIPT, WORK, at_terminal, check, report, set_echo, vintage
 from samples import content, expects, keys, leaves_nothing, plain
 
+# The preliminary check succeeds, but then the settings cannot be saved.
+unreadable = 'stty() { if [ "$1" = -g ] && [ -p /dev/stdout ]; then return 1; fi; command stty "$@"; }; . "$0"'
+status, output, error, _ = at_terminal("sh", "-c", unreadable, SCRIPT, "--version", hides=False)
+check("a terminal whose settings cannot be saved", (status, output, "cannot save" in error), (1, b"", True))
+
 expects("word.age")
 result = at_terminal(PROGRAM, "-p", "-o", "word.age", plain, typed=[b"word", b"word"])
 check("a passphrase: typed twice", (result[0], result[3].count(b": |")), (0, 2))
