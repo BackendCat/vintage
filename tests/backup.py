@@ -41,7 +41,9 @@ def end(process):
 
 
 def restored():
-    return vintage("-d", "-i", key, backup)[1].decode()
+    status, content, error = vintage("-d", "-i", key, backup)
+    check(f"read the backup to the end: {error.strip()}", status, 0)
+    return content.decode()
 
 
 def begin():
