@@ -78,6 +78,21 @@ for number, fault in ((1, "EIO"), (2, "EIO"), (2, "ENOENT"), ("2..3", "ENOENT"))
 alias.unlink()
 source.unlink()
 
+# Check the name before creating a file, including just before a plain rename.
+create = ["-r", recipient, "-o", output, plain]
+fallback = ["--inject=openat:error=EOPNOTSUPP:when=4", "--inject=renameat2:error=EINVAL:when=1"]
+for arguments, number, way in ((["keygen", "-o", output], 1, []), (create, 5, []), (create, 7, fallback)):
+    output.unlink(missing_ok=True)
+    status, _, _ = traced(arguments, "--trace=statx,openat,renameat2", f"--inject=statx:error=EIO:when={number}", *way)
+    check(f"can't check a new name at lookup {number}", ("EIO" in trace.read_text(), status, list(folder.iterdir())), (True, 1, []))
+
+# If an old file appears to vanish on open, treating it as new can lose its permissions.
+output.write_bytes(OLD)
+output.chmod(0o600)
+status, _, _ = traced(create, "--trace=statx,openat,renameat2", "--inject=openat:error=ENOENT:when=2..4+2",
+                      "--inject=statx:error=ENOENT:when=4..6+2", "--inject=renameat2:error=EINVAL:when=1")
+check("an existing file appears to vanish", (status, output.read_bytes() == OLD, stat.S_IMODE(output.stat().st_mode)), (1, True, 0o600))
+
 
 for (work, (arguments, has_old, is_whole, is_private)), is_unnamed in itertools.product(works.items(), (True, False) if has_unnamed() else (False,)):
     name = f"{work}, {'without a name' if is_unnamed else 'under a hidden name'}"

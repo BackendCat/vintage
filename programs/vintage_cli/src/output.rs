@@ -66,9 +66,7 @@ impl Output {
 
     /// For keys. The file is for its owner alone, and nothing is replaced.
     pub fn create(path: &Path, stop: &mut Stop) -> Result<Output, Failure> {
-        if fs::symlink_metadata(path).is_ok() {
-            return Err(is_there(path));
-        }
+        require_absent(path)?;
         Ok(Output { place: hide(path.to_path_buf(), None, FOR_OWNER, Naming::Keys, stop)?, has_sent: false })
     }
 
@@ -154,13 +152,19 @@ fn give_name(hidden: &Path, path: &Path, naming: &Naming) -> Result<(), Failure>
             shown(path)
         ))),
         Err(error) if is_unsupported(&error) => {
-            if fs::symlink_metadata(path).is_ok() {
-                return Err(is_there(path));
-            }
+            require_absent(path)?;
             // A file that appears right now is replaced.
             fs::rename(hidden, path).map_err(failed)
         }
         Err(error) => Err(failed(error)),
+    }
+}
+
+fn require_absent(path: &Path) -> Result<(), Failure> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Err(is_there(path)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(at(path, &error)),
     }
 }
 
@@ -191,7 +195,10 @@ fn place(path: &Path, checked: Option<Status>, mode: u32, stop: &mut Stop) -> Re
             };
             (real, Some(Rights::of(&file).map_err(failed)?))
         }
-        Err(error) if error.kind() == ErrorKind::NotFound && fs::symlink_metadata(path).is_err() => (path.to_path_buf(), None),
+        Err(error) if checked.is_none() && error.kind() == ErrorKind::NotFound => {
+            require_absent(path)?;
+            (path.to_path_buf(), None)
+        }
         Err(error) => return Err(failed(error)),
     };
     let naming = if rights.is_some() { Naming::Replace } else { Naming::New };
