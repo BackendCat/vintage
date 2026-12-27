@@ -47,8 +47,9 @@ check("open with 4094 bytes", (status, output == content), (0, True))
 
 status, _, error, _ = at_terminal(PROGRAM, "-p", "-o", "never.age", plain, typed=[b"word", b"word"], before_typing=lambda terminal: set_echo(terminal, True))
 check("the terminal began to show it", (status, "take another passphrase" in error), (1, True))
+# Wait for the lock refusal before answering. Otherwise one script can finish before the other starts.
 command = f'"{SCRIPT}" -d word.age | "{SCRIPT}" -p -o never.age'
-status, _, error, shown = at_terminal("bash", "-c", command, typed=[b"word", b"other"], hides=False)
+status, _, error, shown = at_terminal("bash", "-c", command, typed=[b"word", b"other"], hides=False, wait_for_stderr=True)
 check("two scripts in a pipe", (status != 0, "another one runs at this terminal" in error, b"word" in shown, b"other" in shown), (True, True, False, False))
 status, output, _, _ = at_terminal("sh", "-c", f'"{SCRIPT}" -d word.age > /dev/null; stty -a < /dev/tty', typed=[b"word"], hides=False)
 check("the terminal shows again what is typed", (status, b" echo " in output), (0, True))

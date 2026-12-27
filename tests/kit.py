@@ -84,7 +84,8 @@ def wait_until(process, ready):
         time.sleep(0.01)
 
 
-def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambda terminal: None, early_input=None):
+def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambda terminal: None, early_input=None,
+                wait_for_stderr=False):
     """The same at a terminal, where each line is typed once it is asked for. The last value is what the terminal showed."""
     ours, theirs = pty.openpty()
     if hides:
@@ -105,6 +106,8 @@ def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambd
             process.stdin.write(early_input)
             process.stdin.close()
             process.stdin = None
+        if wait_for_stderr:
+            wait_until(process, lambda: select.select([process.stderr], [], [], 0)[0])
         shown = b""
         for line in typed:
             while not shown.endswith(b": "):
