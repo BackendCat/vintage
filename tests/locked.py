@@ -19,6 +19,13 @@ for opts, name in [([], "pair.age"), (["-a"], "pair.asc")]:
     for owner in key, second:
         check("encrypt " + name, vintage("-d", "-i", owner, given=result[1])[:2], (0, cipher.read_bytes()))
 
+armored = (WORK / "pair.asc").read_bytes()
+spaced = written("spaced.asc", b"\x0b\x0c \t\r\n" + armored)
+result = at_terminal(PROGRAM, "keygen", "-y", spaced, typed=[line])
+check("blank line before armor", (result[0], result[1].decode().splitlines()), (0, [public, other]))
+status, output, error = vintage("keygen", "-y", "-", given=b"\n" * 1025 + armored)
+check("armor preamble limit", (status, output, "breaks the format" in error), (1, b"", True))
+
 out = written("old", b"keep")
 for opts, word, hint in [([], b"incorrect", "wrong"), (["--max-work-factor", "1"], line, "work-factor")]:
     result = at_terminal(PROGRAM, "-d", *opts, "-i", "pair.age", "-o", out, cipher, typed=[word])

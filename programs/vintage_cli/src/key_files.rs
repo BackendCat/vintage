@@ -98,7 +98,10 @@ pub fn recipients(path: &Path) -> Result<Vec<PublicKey>, Failure> {
 pub fn identities(path: Option<&Path>, decryption_limit: Option<u8>) -> Result<Vec<Identity>, Failure> {
     let (text, file) = whole(path, MOST_BYTES)?;
     let readable = file.status().is_some_and(Status::others_read);
-    let bytes = if text.starts_with(b"-----BEGIN AGE ENCRYPTED FILE-----") {
+    // Locate the marker, but let the armor reader check the entire preamble and its size.
+    let start = text.iter().position(|&byte| !matches!(byte, b' ' | b'\t'..=b'\r'));
+    let first = start.and_then(|at| text.get(at..));
+    let bytes = if first.is_some_and(|rest| rest.starts_with(b"-----BEGIN AGE ENCRYPTED FILE-----")) {
         let (reader, decoded) = armor::Reader::new().push(&text).map_err(crate::of_armor)?;
         reader.finish().map_err(crate::of_armor)?;
         decoded
