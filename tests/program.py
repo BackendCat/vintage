@@ -76,6 +76,8 @@ for prefix, reason in [(b"", "was cut"), (b"age-", "was cut"), (version, "was cu
     for options in (["-i", plain], ["-o", "nowhere/out"]):
         status, output, error = vintage("-d", *options, given=prefix)
         check(f"reject {prefix!r} before {options[0]}", (status, output, reason in error), (1, b"", True))
+status, output, error = vintage("-d", given=version + b"wrong\n")
+check("a malformed header includes the compatibility hint", (status, output, "age or rage may still open" in error), (1, b"", True))
 after_header = sealed.index(b"\n", sealed.index(b"\n--- ") + 1) + 1
 for count in (0, 1, 15):
     status, output, error = vintage("-d", "-i", keys, "-o", "nowhere/out", given=sealed[:after_header + count])
