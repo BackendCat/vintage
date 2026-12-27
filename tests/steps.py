@@ -127,6 +127,9 @@ for (work, (arguments, has_old, is_whole, is_private)), is_unnamed in itertools.
         is_there = status in (0, 4)
         check(f"{where}: failed with {status}: {error.strip()[-200:]}", is_new_and_whole() if is_there else is_unchanged())
         check(f"{where}: failed, and the status is 0, 1 or 4", status in (0, 1, 4))
+        if call == "fsync":
+            check(f"{where}: status and warning at this sync", (status, "may not survive a power cut" in error),
+                  (1, False) if count == 1 else (4, True))
         check(f"{where}: failed, and nothing is left over", [path.name for path in folder.iterdir() if path != output], [])
 
     if has_old and not is_unnamed:
