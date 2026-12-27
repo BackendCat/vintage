@@ -37,14 +37,14 @@ The second call [exits 1](#backups-and-other-calls).
 
 Use x86-64-v3 Linux. AVX2 alone may give `Illegal instruction`. Start in an empty folder.
 To verify the build, sign in with `gh auth login`. After downloading, before unpacking, run
-`gh attestation verify vintage-0.4.2-linux-x86_64.tar.gz --repo BackendCat/vintage`.
+`gh attestation verify vintage-0.5.0-linux-x86_64.tar.gz --repo BackendCat/vintage`.
 
 <!-- script -->
 ```sh
-curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.4.2/vintage-0.4.2-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum -c vintage-0.4.2-linux-x86_64.tar.gz.sha256 &&
-  tar -xf vintage-0.4.2-linux-x86_64.tar.gz &&
-  cd ./vintage-0.4.2-linux-x86_64 &&
+curl -fLO "https://github.com/BackendCat/vintage/releases/download/v0.5.0/vintage-0.5.0-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c vintage-0.5.0-linux-x86_64.tar.gz.sha256 &&
+  tar -xf vintage-0.5.0-linux-x86_64.tar.gz &&
+  cd ./vintage-0.5.0-linux-x86_64 &&
   ./vintage keygen -o key.txt &&
   echo hello | ./vintage --encrypt -i key.txt -o notes.age
 ```
@@ -160,7 +160,7 @@ bazel_dep(name = "vintage")
 git_override(
     module_name = "vintage",
     remote = "https://github.com/BackendCat/vintage.git",
-    tag = "v0.4.2",
+    tag = "v0.5.0",
 )
 
 bazel_dep(name = "passhash")

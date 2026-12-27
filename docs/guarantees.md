@@ -1,6 +1,6 @@
 # What vintage promises
 
-The rows are about version 0.4.2. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
+The rows are about version 0.5.0. *Proof*: AnTT checked the contract or theorem that is named, for every input. The terminal program calls the
 proved functions and never panics. What it does with files, threads, screen and input is tested, not proved. Tests are in `tests/`, with their section
 behind the name.
 
@@ -212,7 +212,7 @@ Allow about half an hour and 9 GB free in `TMPDIR` for a rebuild. This estimate 
 
 ## Using another release
 
-The [caller](first-use.md) pins v0.4.2. Within 0.x, public types, error cases
+The [caller](first-use.md) pins v0.5.0. Within 0.x, public types, error cases
 and proof imports may change between minor releases. Rebuild the caller
 and its proofs before upgrading. Check any file compatibility promises
 separately.

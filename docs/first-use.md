@@ -1,6 +1,6 @@
 # Check an encrypted transfer before import
 
-This caller uses the public vintage tag `v0.4.2`. This queue accepts nonempty plaintext. Hold the bytes returned by push until finish succeeds and include the tail returned by finish. The cap of 20 allows up to 2^20 scrypt rounds at 1 KiB each. The cap is clamped to 24. The small cost of 12 and the fixed password are for a test only. The second transfer contains only a header line.
+This caller uses the public vintage tag `v0.5.0`. This queue accepts nonempty plaintext. Hold the bytes returned by push until finish succeeds and include the tail returned by finish. The cap of 20 allows up to 2^20 scrypt rounds at 1 KiB each. The cap is clamped to 24. The small cost of 12 and the fixed password are for a test only. The second transfer contains only a header line.
 
 Start in an empty folder on x86-64-v3 Linux. Use Bash, Git, GCC, Python 3, curl,
 GNU tar, zstd, sha256sum and Bazelisk installed as `bazel`. The compiler
@@ -30,7 +30,7 @@ bazel_dep(name = "vintage")
 git_override(
     module_name = "vintage",
     remote = "https://github.com/BackendCat/vintage.git",
-    tag = "v0.4.2",
+    tag = "v0.5.0",
 )
 
 bazel_dep(name = "passhash")
