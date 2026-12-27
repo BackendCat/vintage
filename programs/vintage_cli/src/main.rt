@@ -477,7 +477,11 @@ fn check_files(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
     let output = match &call.output {
         Some(path) => match Status::of(path) {
             Ok(status) => Some(status),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => match std::fs::symlink_metadata(path) {
+                Err(missing) if missing.kind() == io::ErrorKind::NotFound => None,
+                Err(other) => return Err(failure::at(path, &other)),
+                Ok(_) => return Err(failure::at(path, &error)),
+            },
             Err(error) => return Err(failure::at(path, &error)),
         },
         None => Some(opened(STANDARD_OUTPUT)?),
