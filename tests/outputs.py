@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from kit import ENVIRONMENT, PROGRAM, WORK, check, report, run, vintage, written
+from kit import ENVIRONMENT, PROGRAM, WORK, check, report, run, vintage, wait_until, written
 from samples import PIECE, content, expects, file, keys, leaves_nothing, old_file, old_keys, plain, recipient, sealed
 
 expects("out", "link", "folder")
@@ -152,8 +152,7 @@ def begin(process):
     keeps its open files from us. But the system says which signals it waits for, and it does so from just before it makes the file."""
     process.stdin.write(sealed[:2 * PIECE])
     process.stdin.flush()
-    while not waits_for(process, signal.SIGTERM):
-        time.sleep(0.01)
+    wait_until(process, lambda: waits_for(process, signal.SIGTERM))
     time.sleep(0.05)
 
 

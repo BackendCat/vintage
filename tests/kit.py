@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import termios
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
@@ -27,6 +28,7 @@ atexit.register(shutil.rmtree, WORK)
 ENVIRONMENT = {"PATH": os.environ["PATH"], "HOME": str(WORK), "LANG": "C.UTF-8", "VINTAGE": str(PROGRAM),
                "AGE_PQC_WARNINGS": "SILENCE_I_KNOW_ITS_NOT_SAFE"}
 
+TIMEOUT = 60
 executed = 0
 failures = []
 
@@ -69,6 +71,19 @@ def set_echo(terminal, shows):
     termios.tcsetattr(terminal, termios.TCSANOW, settings)
 
 
+def wait_until(process, ready):
+    """Do not wait forever for a file or a signal handler."""
+    end = time.monotonic() + TIMEOUT
+    while not ready():
+        if process.poll() is not None:
+            raise RuntimeError(f"child ended with status {process.returncode} while waiting")
+        if time.monotonic() >= end:
+            process.kill()
+            process.wait()
+            raise subprocess.TimeoutExpired(process.args, TIMEOUT)
+        time.sleep(0.01)
+
+
 def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambda terminal: None, early_input=None):
     """The same at a terminal, where each line is typed once it is asked for. The last value is what the terminal showed."""
     ours, theirs = pty.openpty()
@@ -82,27 +97,39 @@ def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambd
 
     process = subprocess.Popen([str(argument) for argument in arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, env=ENVIRONMENT, cwd=WORK, preexec_fn=take_terminal)
-    # A small encrypted identity may be needed before the first prompt.
-    if early_input is not None:
-        assert not given and len(early_input) <= fcntl.fcntl(process.stdin, fcntl.F_GETPIPE_SZ)
-        process.stdin.write(early_input)
-        process.stdin.close()
-        process.stdin = None
-    shown = b""
-    for line in typed:
-        while not shown.endswith(b": "):
-            if select.select([ours], [], [], 0.05)[0]:
-                shown += os.read(ours, 1000)
-            elif process.poll() is not None:
+    end = time.monotonic() + TIMEOUT
+    try:
+        # A small encrypted identity may be needed before the first prompt.
+        if early_input is not None:
+            assert not given and len(early_input) <= fcntl.fcntl(process.stdin, fcntl.F_GETPIPE_SZ)
+            process.stdin.write(early_input)
+            process.stdin.close()
+            process.stdin = None
+        shown = b""
+        for line in typed:
+            while not shown.endswith(b": "):
+                if time.monotonic() >= end:
+                    raise subprocess.TimeoutExpired(process.args, TIMEOUT)
+                if select.select([ours], [], [], 0.05)[0]:
+                    shown += os.read(ours, 1000)
+                elif process.poll() is not None:
+                    break
+            if process.poll() is not None:
                 break
-        if process.poll() is not None:
-            break
-        before_typing(theirs)
-        os.write(ours, line + b"\n")
-        shown += b"|"
-    output, error = process.communicate(None if early_input is not None else given, timeout=60)
+            before_typing(theirs)
+            os.write(ours, line + b"\n")
+            shown += b"|"
+        output, error = process.communicate(None if early_input is not None else given, timeout=max(0, end - time.monotonic()))
+    except BaseException:
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        os.close(theirs)
+        os.close(ours)
+        raise
     # While it is open, the terminal has no end. So it stays open until nobody else writes to it.
     os.close(theirs)
+    os.set_blocking(ours, False)
     try:
         while more := os.read(ours, 1000):
             shown += more

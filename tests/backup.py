@@ -6,9 +6,8 @@ import shutil
 import signal
 import stat
 import subprocess
-import time
 
-from kit import ENVIRONMENT, PROGRAM, ROOT, WORK, check, new_key, report, vintage, written
+from kit import ENVIRONMENT, PROGRAM, ROOT, WORK, check, new_key, report, vintage, wait_until, written
 
 [text] = re.findall(r"```bash\n(#!/bin/bash\n.*?)```", (ROOT / "README.md").read_text(), re.DOTALL)
 script = written("script", text.encode())
@@ -69,8 +68,11 @@ check("the producer fails: the next run after a look", (end(start("new")), resto
 
 begin()
 slow = start("complete", waits="yes")
-while not (WORK / "wrote").exists():
-    time.sleep(0.01)
+try:
+    wait_until(slow, (WORK / "wrote").exists)
+except BaseException:
+    (WORK / "release").touch()
+    raise
 check("two runs: the second one stops", (end(start("half", fails=7)), backup.read_bytes()), (1, before))
 (WORK / "release").touch()
 check("two runs: the first one ends well", (end(slow), restored(), pending.exists()), (0, "complete", False))
