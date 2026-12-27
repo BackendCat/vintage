@@ -3,7 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
 from Rattle.std.specs.System.Linux use ends_at_first_zero, is_string
-from Rattle.vintage_cli.crate.needs use input-impl-Input-readable-poll-requires-clause-buffer_1_form-goal, input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form-goal,
+from Rattle.vintage_cli.crate.needs use input-impl-Input-readable-poll-requires-clause-buffer_1_form-goal, input-impl-Stop-wait_for-poll-answer-requires-clause-buffer_1_form-goal,
     renaming-terminated-loop-byte-preserved-goal, renaming-terminated-returns-goal
 from RattleGenerated.Prelude use Some
 from RattleSpecs.SystemCalls use no_entries, next_entry
@@ -16,9 +16,9 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-pub input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form {𝓁} :
-    input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form-goal {𝓁}
-input-impl-Stop-wait_for-poll-requires-clause-buffer_1_form known = next_entry (next_entry no_entries)
+pub input-impl-Stop-wait_for-poll-answer-requires-clause-buffer_1_form {𝓁} :
+    input-impl-Stop-wait_for-poll-answer-requires-clause-buffer_1_form-goal {𝓁}
+input-impl-Stop-wait_for-poll-answer-requires-clause-buffer_1_form known = next_entry (next_entry no_entries)
 
 not_yet : (byte : ℕ) (rest : List ℕ) → byte ≢ 0 → ends_at_first_zero rest ≡ true → ends_at_first_zero (byte ∷ rest) ≡ true
 not_yet zero rest some_byte ends = absurd (some_byte refl)
