@@ -128,14 +128,17 @@ impl Output {
                 let message = format!("{path} is written and whole, but may not survive a power cut, since its name can't be synced: {error}");
                 Failure { message, status: NOT_SYNCED }
             }),
-            Err(mut failure) => {
-                if is_named && let Err(error) = fs::remove_file(&hidden) {
-                    failure.message = format!("{}\n{} is left over: {error}", failure.message, shown(&hidden));
-                }
-                Err(failure)
-            }
+            Err(failure) if is_named => Err(remove_hidden(&hidden, failure)),
+            Err(failure) => Err(failure),
         }
     }
+}
+
+fn remove_hidden(hidden: &Path, mut failure: Failure) -> Failure {
+    if let Err(error) = fs::remove_file(hidden) {
+        failure.message = format!("{}\n{} is left over: {error}", failure.message, shown(hidden));
+    }
+    failure
 }
 
 fn give_name(hidden: &Path, path: &Path, naming: &Naming) -> Result<(), Failure> {
@@ -207,11 +210,9 @@ fn hide(path: PathBuf, rights: Option<Rights>, mode: u32, naming: Naming, stop: 
     })?;
     if let Some(rights) = rights {
         if let Err(error) = rights.give(&file) {
-            if is_named {
-                let _ = fs::remove_file(&hidden);
-            }
             let path = shown(&path);
-            return Err(refused(format!("{path}: a new file can't get the owner and the rights of this one, so take another name: {error}")));
+            let failure = refused(format!("{path}: a new file can't get the owner and the rights of this one, so take another name: {error}"));
+            return Err(if is_named { remove_hidden(&hidden, failure) } else { failure });
         }
     }
     Ok(Place::Hidden(Hidden { file, hidden, is_named, path, folder, naming, left: most_bytes() }))

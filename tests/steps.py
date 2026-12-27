@@ -129,6 +129,14 @@ for (work, (arguments, has_old, is_whole, is_private)), is_unnamed in itertools.
         check(f"{where}: failed, and the status is 0, 1 or 4", status in (0, 1, 4))
         check(f"{where}: failed, and nothing is left over", [path.name for path in folder.iterdir() if path != output], [])
 
+    if has_old and not is_unnamed:
+        begin()
+        status, _, error = traced(arguments, "--trace=openat,fchmod,unlink,unlinkat", "--inject=fchmod:error=EPERM:when=1",
+                                  "--inject=unlink,unlinkat:error=EIO:when=1", *way)
+        left = [path for path in folder.iterdir() if path != output]
+        check(f"{name}: failed to set rights and to remove the file", (status, is_unchanged(), len(left),
+              all(path.name in error and path.stat().st_size == 0 for path in left)), (1, True, 1, True))
+
     begin()
     last_sync = done.count("fsync")
     status, _, error = traced(arguments, "--trace=fsync,openat", f"--inject=fsync:error=EIO:when={last_sync}", *way)
