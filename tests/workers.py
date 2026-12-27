@@ -104,7 +104,7 @@ check("a damaged piece before a read error is the one that is told", (status, ou
 # ---- Fewer threads
 
 
-def with_threads(count, arguments, *options):
+def with_threads(count, arguments):
     """Linux refuses every thread behind the first `count`."""
     return run(STRACE, "-f", "-qq", "-o", trace, "--trace=clone,clone3", f"--inject=clone,clone3:error=EAGAIN:when={count + 1}+", PROGRAM, *arguments)
 
