@@ -24,21 +24,27 @@ def in_parts(arguments, content):
                                env=ENVIRONMENT, cwd=WORK, bufsize=0)
     writer = os.fork()
     if writer == 0:
-        process.stdout.close()
-        at = 0
-        while at < len(content):
-            count = chance.choice([1, 7, 100, 4096, 65535, 65536, 65552, 70000])
-            at += process.stdin.write(content[at:at + count])
-        os._exit(0)
+        # The parent owns the directory that kit removes at exit.
+        sent = 1
+        try:
+            process.stdout.close()
+            at = 0
+            while at < len(content):
+                count = chance.choice([1, 7, 100, 4096, 65535, 65536, 65552, 70000])
+                at += process.stdin.write(content[at:at + count])
+            sent = 0
+        finally:
+            os._exit(sent)
     process.stdin.close()
     output = process.stdout.read()
     status = process.wait()
     _, sent = os.waitpid(writer, 0)
-    check("all input was sent", os.waitstatus_to_exitcode(sent), 0)
-    return status, output
+    return status or os.waitstatus_to_exitcode(sent), output
 
 
 check("exit status with split input", in_parts(["/bin/sh", "-c", "printf test; exit 7"], b""), (7, b"test"))
+status, _ = in_parts(["/bin/true"], bytes(2 << 20))
+check("a closed pipe fails and leaves the parent directory alone", (status != 0, WORK.is_dir()), (True, True))
 for kind, options in KINDS.items():
     keys, recipient = new_key(f"{kind}.txt", *options)
     other_keys, other_recipient = new_key(f"other-{kind}.txt", *options)
