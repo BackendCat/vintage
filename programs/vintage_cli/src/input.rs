@@ -55,9 +55,15 @@ impl Stop {
         loop {
             // Four bytes for the file, two for what is asked and two for the answer.
             entries = [a, b, c, d, READABLE, 0, 0, 0, e, f, g, h, READABLE, 0, 0, 0];
-            if linux::poll(&mut entries, 2, FOREVER) != INTERRUPTED {
-                break;
+            let answer = linux::poll(&mut entries, 2, FOREVER);
+            if answer == INTERRUPTED {
+                continue;
             }
+            if answer < 0 {
+                let error = io::Error::from_raw_os_error(answer.wrapping_neg() as i32);
+                return Err(refused(format!("can't wait for input: {error}")));
+            }
+            break;
         }
         if entries[6] == 0 { Ok(()) } else { Err(refused("it was interrupted")) }
     }

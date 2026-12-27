@@ -74,6 +74,13 @@ check("two contents in a row", (status, output == content * 2), (0, True))
 
 
 
+# The first wait for input also watches for signals while the output is hidden.
+out.write_bytes(b"old")
+status, output, error = run(STRACE, "-qq", "-o", trace, "--trace=poll", "--inject=poll:error=ENOMEM:when=1",
+                            PROGRAM, *encrypting, "-o", out, plain)
+leaves_the_old("a failed wait for input", status)
+check("report the failed wait", (output, "can't wait for input" in error), (b"", True))
+
 # The file is read last, in parts of 65536 bytes and once more for its end.
 run(STRACE, "-f", "-qq", "-o", trace, "--trace=read", PROGRAM, *decrypting, file)
 earlier = trace.read_text().count("read(") - (-(-len(sealed) // 65536) + 1)
