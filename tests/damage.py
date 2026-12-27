@@ -105,6 +105,15 @@ def many_kinds():
         check(f"{count} kinds: in 2 seconds", took < 2 or took, True)
 
 
+    # A one-page pipe makes the same long header arrive in hundreds of parts.
+    file = b"age-encryption.org/v1\n" + b"-> toy\n\n" * 192_000 + b"--- " + b"A" * 43 + b"\n" + bytes(40)
+    before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+    status, output, error = vintage("-d", given=file, pipesize=4096)
+    took = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
+    check("a long header in short reads", (status, output, "encrypted in ways" in error), (1, b"", True))
+    check("a long header in short reads in one second", took < 1 or took, True)
+
+
 damage()
 damage("-pq=false")
 many_kinds()

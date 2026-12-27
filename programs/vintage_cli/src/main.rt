@@ -173,9 +173,21 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
 
     // The first lines say whether to ask for a passphrase.
     let mut held = Vec::new();
+    let mut again = 0;
+    let mut last_line = false;
     let (stanzas, mut missing) = loop {
+        let from = held.len().saturating_sub(3);
         let part = source.read(&stop)?;
         held.extend_from_slice(&part);
+        // Parse again when the header may be complete. On short reads, double the distance
+        // between earlier checks for malformed input instead of rereading every stanza each time.
+        if !last_line {
+            last_line = (from..held.len()).any(|at| held.get(at..).is_some_and(|rest| rest.starts_with(b"\n---")));
+        }
+        if !part.is_empty() && held.len() <= LONGEST_HEADER && held.len() < again && !(last_line && part.contains(&b'\n')) {
+            continue;
+        }
+        again = held.len().saturating_add(held.len());
         // Even opening an output pipe can block. Fail here if there is no usable header.
         let why = match header::read(&held) {
             Ok((_, rest)) if held.len().saturating_sub(rest.len()) > LONGEST_HEADER => Refused::LongHeader,
