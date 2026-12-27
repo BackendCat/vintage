@@ -1,12 +1,12 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
-from Rattle.keys.crate.given use
+from Rattle.vintage_keys.crate.given use
     checksum-given, from_fives-given, parsed-given, five_of-given, secret_text-given, symbol-given, text-given, to_fives-given
-from Rattle.keys.specs use AreFives, capitals, mixed_all, symbol as symbol_of, to_fives as fives_of
-from Rattle.keys.specs.Lemmas.Fives use to_bytes
-from Rattle.keys.specs.Lemmas.Letters use found_before
-from Rattle.keys.specs.Lemmas.Spelling use IsReadSoFar
+from Rattle.vintage_keys.specs use AreFives, capitals, mixed_all, symbol as symbol_of, to_fives as fives_of
+from Rattle.vintage_keys.specs.Lemmas.Fives use to_bytes
+from Rattle.vintage_keys.specs.Lemmas.Letters use found_before
+from Rattle.vintage_keys.specs.Lemmas.Spelling use IsReadSoFar
 from native.Bool use ltb
 from native.List use length
 from std.Bool use cond

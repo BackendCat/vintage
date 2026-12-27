@@ -1,7 +1,7 @@
 -- The letters of a text, in small or in capital ones.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.keys.specs use AreFives, IsText, capital, capitals, checksum, symbol, text, to_fives
+from Rattle.vintage_keys.specs use AreFives, IsText, capital, capitals, checksum, symbol, text, to_fives
 from native.List use drop, drop_left, length, length-append, length-map, take, take_left
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌

@@ -2,18 +2,18 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements, with_lists
-from Rattle.keys.crate.needs use
+from Rattle.vintage_keys.crate.needs use
     five_of-loop-i-init-goal, five_of-loop-i-preserved-goal, five_of-returns-goal,
     checksum-returns-goal, from_fives-five_bytes-2-requires-goal, from_fives-loop-rest-preserved-goal, from_fives-returns-goal,
     mixed-returns-goal, parsed-loop-letter-init-goal, parsed-loop-letter-preserved-goal, parsed-returns-goal, text-loop-five-2-preserved-goal,
     text-loop-five-preserved-goal, text-symbol-2-requires-goal, text-symbol-requires-goal, to_fives-loop-rest-preserved-goal,
     to_fives-returns-clause-small-goal, to_fives-returns-goal
-from Rattle.keys.specs use AreFives, SYMBOLS, eight_fives, if_set, mixed, mixed_all, symbol, to_fives as fives_of
-from Rattle.keys.specs.Lemmas.Fives use bytes_again, five_bytes as bytes_of, last_bytes, last_fives, next_bytes, next_fives, to_bytes
-from Rattle.keys.specs.Lemmas.Letters use found_before, found_there, is_there
-from Rattle.keys.specs.Lemmas.Small use fives_append, fives_drop, fives_take, fives_zeros, one_five, small_fives
-from Rattle.keys.specs.Lemmas.Spelling use IsReadSoFar, Spells, all_read, letter_read, letters_of
-from Rattle.keys.specs.Lemmas.Checksum use mixed_all_append
+from Rattle.vintage_keys.specs use AreFives, SYMBOLS, eight_fives, if_set, mixed, mixed_all, symbol, to_fives as fives_of
+from Rattle.vintage_keys.specs.Lemmas.Fives use bytes_again, five_bytes as bytes_of, last_bytes, last_fives, next_bytes, next_fives, to_bytes
+from Rattle.vintage_keys.specs.Lemmas.Letters use found_before, found_there, is_there
+from Rattle.vintage_keys.specs.Lemmas.Small use fives_append, fives_drop, fives_take, fives_zeros, one_five, small_fives
+from Rattle.vintage_keys.specs.Lemmas.Spelling use IsReadSoFar, Spells, all_read, letter_read, letters_of
+from Rattle.vintage_keys.specs.Lemmas.Checksum use mixed_all_append
 from RattleGenerated.Prelude use bit_xor
 from RattleLanguage.Target use address_space
 from native.Bits use bit_xor-zero

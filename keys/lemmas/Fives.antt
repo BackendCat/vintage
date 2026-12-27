@@ -1,7 +1,7 @@
 -- Bytes from groups of five bits.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
-from Rattle.keys.specs use AreBytes, eight_fives, to_fives
+from Rattle.vintage_keys.specs use AreBytes, eight_fives, to_fives
 from native.List use length, replicate, take
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌

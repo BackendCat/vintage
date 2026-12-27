@@ -20,8 +20,8 @@ pub enum PublicKey {
 impl PublicKey {
     pub fn text(&self) -> String {
         let text = match self {
-            PublicKey::Hybrid(key) => keys::text(HYBRID_PUBLIC, key),
-            PublicKey::X25519(key) => keys::text(PUBLIC, key),
+            PublicKey::Hybrid(key) => vintage_keys::text(HYBRID_PUBLIC, key),
+            PublicKey::X25519(key) => vintage_keys::text(PUBLIC, key),
         };
         String::from_utf8_lossy(&text).into_owned()
     }
@@ -34,14 +34,14 @@ pub fn new_pair(secret: [u8; 32], is_hybrid: bool) -> (String, PublicKey) {
     } else {
         (SECRET, PublicKey::X25519(Secret::new(secret).public()))
     };
-    (String::from_utf8_lossy(&keys::secret_text(prefix, &secret)).into_owned(), public)
+    (String::from_utf8_lossy(&vintage_keys::secret_text(prefix, &secret)).into_owned(), public)
 }
 
 pub fn recipient(text: &[u8]) -> Result<PublicKey, String> {
-    if let Some(key) = keys::read(HYBRID_PUBLIC, text).and_then(|key| key.try_into().ok()) {
+    if let Some(key) = vintage_keys::read(HYBRID_PUBLIC, text).and_then(|key| key.try_into().ok()) {
         return Ok(PublicKey::Hybrid(key));
     }
-    if let Some(key) = keys::read(PUBLIC, text).and_then(|key| key.try_into().ok()) {
+    if let Some(key) = vintage_keys::read(PUBLIC, text).and_then(|key| key.try_into().ok()) {
         return Ok(PublicKey::X25519(key));
     }
     let text = String::from_utf8_lossy(text);
@@ -58,10 +58,10 @@ pub fn recipient(text: &[u8]) -> Result<PublicKey, String> {
 }
 
 fn identity(text: &[u8]) -> Result<Identity, String> {
-    if let Some(key) = keys::read_secret(HYBRID_SECRET, text).and_then(|key| key.try_into().ok()) {
+    if let Some(key) = vintage_keys::read_secret(HYBRID_SECRET, text).and_then(|key| key.try_into().ok()) {
         return Ok(Identity::Hybrid(HybridSecret::new(key)));
     }
-    if let Some(key) = keys::read_secret(SECRET, text).and_then(|key| key.try_into().ok()) {
+    if let Some(key) = vintage_keys::read_secret(SECRET, text).and_then(|key| key.try_into().ok()) {
         return Ok(Identity::X25519(Secret::new(key)));
     }
     let text = String::from_utf8_lossy(text);

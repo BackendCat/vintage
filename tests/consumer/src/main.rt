@@ -1,0 +1,6 @@
+#![targets("x86_64-linux")]
+
+#[unconfined]
+fn main() {
+    assert!(vintage_keys::read(b"test", b"").is_none());
+}

@@ -1,7 +1,7 @@
 -- Lists of groups of five bits, and their parts.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌
-from Rattle.keys.specs use AreFives, eight_fives, to_fives, AreBytes
+from Rattle.vintage_keys.specs use AreFives, eight_fives, to_fives, AreBytes
 from native.List use drop, get_elem?, replicate, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some

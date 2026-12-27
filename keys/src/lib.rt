@@ -3,7 +3,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
-ghost { from Rattle.keys.specs.Lemmas.Fives use five_bytes as bytes_of };
+ghost { from Rattle.vintage_keys.specs.Lemmas.Fives use five_bytes as bytes_of };
 
 const SYMBOLS: [u8; 32] = *b"qpzry9x8gf2tvdw0s3jn54khce6mua7l";
 
