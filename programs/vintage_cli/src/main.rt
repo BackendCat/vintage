@@ -452,18 +452,27 @@ fn write_text(path: Option<&Path>, text: &str) -> Result<(), Failure> {
 
 /// No file is written that is also read. A file of keys would be lost, with all that it opens.
 fn check_files(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
-    let read = |path: Option<&Path>| path.map_or_else(|| Status::of_open(STANDARD_INPUT), Status::of);
-    let input = read(call.input.as_deref());
+    // A failed lookup does not show that two names belong to different files.
+    let opened = |file| Status::of_open(file).ok_or_else(|| refused("the system can't identify a standard input or output"));
+    let read = |path: Option<&Path>| match path {
+        Some(path) => Status::of(path).map_err(|error| failure::at(path, &error)),
+        None => opened(STANDARD_INPUT),
+    };
+    let input = Some(read(call.input.as_deref())?);
     let output = match &call.output {
-        Some(path) => Status::of(path),
-        None => Status::of_open(STANDARD_OUTPUT),
+        Some(path) => match Status::of(path) {
+            Ok(status) => Some(status),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(failure::at(path, &error)),
+        },
+        None => Some(opened(STANDARD_OUTPUT)?),
     };
     let is_written = |file: Option<Status>| is_same(file, output) && file.is_some_and(Status::is_file);
     if is_written(input) {
         return Err(wrong_call("the input and the output are the same file"));
     }
     for path in key_files.iter().flat_map(|paths| paths.iter()) {
-        let keys = read(key_files::named(path));
+        let keys = Some(read(key_files::named(path))?);
         if is_written(keys) {
             return Err(wrong_call("the output is one of the files with the keys, which would be lost"));
         }

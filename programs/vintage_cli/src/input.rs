@@ -129,9 +129,9 @@ pub struct Status {
 }
 
 impl Status {
-    pub fn of(path: &Path) -> Option<Status> {
-        let status = std::fs::metadata(path).ok()?;
-        Some(Status { device: status.dev(), inode: status.ino(), mode: status.mode() })
+    pub fn of(path: &Path) -> io::Result<Status> {
+        let status = std::fs::metadata(path)?;
+        Ok(Status { device: status.dev(), inode: status.ino(), mode: status.mode() })
     }
 
     pub fn of_open(file: u32) -> Option<Status> {

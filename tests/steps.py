@@ -66,6 +66,19 @@ def has_unnamed():
     return True
 
 
+# A transient error on either name must not allow replacement of the input.
+source = folder / "source"
+alias = folder / "alias"
+alias.symlink_to(source.name)
+for number in (1, 2):
+    source.write_bytes(OLD)
+    status, _, _ = traced(["-r", recipient, "-o", alias, source], "--trace=statx", f"--inject=statx:error=EIO:when={number}")
+    check(f"can't identify file number {number}", ("EIO" in trace.read_text(), status, source.read_bytes() == OLD, alias.is_symlink()),
+          (True, 1, True, True))
+alias.unlink()
+source.unlink()
+
+
 for (work, (arguments, has_old, is_whole, is_private)), is_unnamed in itertools.product(works.items(), (True, False) if has_unnamed() else (False,)):
     name = f"{work}, {'without a name' if is_unnamed else 'under a hidden name'}"
 
