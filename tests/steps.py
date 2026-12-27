@@ -70,7 +70,7 @@ def has_unnamed():
 source = folder / "source"
 alias = folder / "alias"
 alias.symlink_to(source.name)
-for number, fault in ((1, "EIO"), (2, "EIO"), (2, "ENOENT")):
+for number, fault in ((1, "EIO"), (2, "EIO"), (2, "ENOENT"), ("2..3", "ENOENT")):
     source.write_bytes(OLD)
     status, _, _ = traced(["-r", recipient, "-o", alias, source], "--trace=statx", f"--inject=statx:error={fault}:when={number}")
     check(f"can't identify file number {number}, {fault}", (fault in trace.read_text(), status, source.read_bytes() == OLD, alias.is_symlink()),

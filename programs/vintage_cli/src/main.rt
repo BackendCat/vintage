@@ -77,7 +77,7 @@ fn encrypt(call: &Call, to: &To) -> Result<(), Failure> {
     if call.output.is_none() && !to.is_text && io::stdout().is_terminal() {
         return Err(wrong_call("this would fill the terminal with signs that nobody can read. Take `-o`, `--armor` or a pipe"));
     }
-    check_files(call, &[&to.recipient_files, &to.identity_files])?;
+    let checked = check_files(call, &[&to.recipient_files, &to.identity_files])?;
     let mut input = Input::open(call.input.as_deref())?;
     let (recipients, names) = if to.has_passphrase {
         (Recipients::Passphrase { passphrase: new_passphrase()?, work: NEW_WORK }, Vec::new())
@@ -97,7 +97,7 @@ fn encrypt(call: &Call, to: &To) -> Result<(), Failure> {
     })?;
 
     let mut stop = Stop::new();
-    let mut output = match Output::open(call.output.as_deref(), FOR_ALL, &mut stop) {
+    let mut output = match Output::open(call.output.as_deref(), checked, FOR_ALL, &mut stop) {
         Ok(output) => output,
         Err(failure) => {
             sealer.abandon();
@@ -167,7 +167,7 @@ fn for_whom(keys: Vec<PublicKey>) -> Result<Recipients, Failure> {
 }
 
 fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
-    check_files(call, &[&from.identity_files])?;
+    let checked = check_files(call, &[&from.identity_files])?;
     let mut source = Source { input: Input::open(call.input.as_deref())?, armor: None, has_begun: false };
     let mut stop = Stop::new();
 
@@ -241,7 +241,7 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
     if is_old {
         warn_of_quantum_computers();
     }
-    let mut output = match Output::open(call.output.as_deref(), FOR_OWNER, &mut stop) {
+    let mut output = match Output::open(call.output.as_deref(), checked, FOR_OWNER, &mut stop) {
         Ok(output) => output,
         Err(failure) => {
             opener.abandon();
@@ -460,7 +460,7 @@ fn new_key(output: Option<PathBuf>, is_hybrid: bool) -> Result<(), Failure> {
 }
 
 fn public_keys(call: &Call) -> Result<(), Failure> {
-    check_files(call, &[])?;
+    let _ = check_files(call, &[])?;
     let identities = identities(call.input.as_deref(), None)?;
     let text: String = identities.iter().filter_map(public_of).map(|key| format!("{}\n", key.text())).collect();
     write_text(call.output.as_deref(), &text)
@@ -471,14 +471,14 @@ fn write_text(path: Option<&Path>, text: &str) -> Result<(), Failure> {
     let mut stop = Stop::new();
     let mut output = match path {
         Some(path) => Output::create(path, &mut stop)?,
-        None => Output::open(None, FOR_ALL, &mut stop)?,
+        None => Output::open(None, None, FOR_ALL, &mut stop)?,
     };
     let done = output.write(text.as_bytes());
     output.close(done)
 }
 
 /// No file is written that is also read. A file of keys would be lost, with all that it opens.
-fn check_files(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
+fn check_files(call: &Call, key_files: &[&[PathBuf]]) -> Result<Option<Status>, Failure> {
     // A failed lookup does not show that two names belong to different files.
     let opened = |file| Status::of_open(file).ok_or_else(|| refused("the system can't identify a standard input or output"));
     let read = |path: Option<&Path>| match path {
@@ -511,7 +511,7 @@ fn check_files(call: &Call, key_files: &[&[PathBuf]]) -> Result<(), Failure> {
             return Err(wrong_call("the keys and the input would be read from the same pipe"));
         }
     }
-    Ok(())
+    Ok(output)
 }
 
 /// Seconds since 1970 as RFC 3339 writes them, in UTC.

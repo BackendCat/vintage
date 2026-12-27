@@ -5,7 +5,7 @@
 //! name in the same folder. Whatever isn't a regular file, such as a pipe, gets each part at once.
 
 use crate::failure::{Failure, NOT_SYNCED, NOT_WHOLE, at, refused, shown};
-use crate::input::Stop;
+use crate::input::{Status, Stop, is_same};
 use crate::renaming::{is_unsupported, link_new, new_unnamed, rename_new};
 use crate::rights::Rights;
 use randomness::random_key;
@@ -56,10 +56,10 @@ enum Naming {
 
 impl Output {
     /// `mode` is for a file that is new. From here on, `stop` listens if there is a hidden file.
-    pub fn open(path: Option<&Path>, mode: u32, stop: &mut Stop) -> Result<Output, Failure> {
+    pub fn open(path: Option<&Path>, checked: Option<Status>, mode: u32, stop: &mut Stop) -> Result<Output, Failure> {
         let place = match path {
             None => Place::Standard,
-            Some(path) => place(path, mode, stop)?,
+            Some(path) => place(path, checked, mode, stop)?,
         };
         Ok(Output { place, has_sent: false })
     }
@@ -169,12 +169,17 @@ fn is_there(path: &Path) -> Failure {
     refused(format!("{} is there already, and is not replaced", shown(path)))
 }
 
-fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
+fn place(path: &Path, checked: Option<Status>, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
     let failed = |error: io::Error| at(path, &error);
     // It fails for a folder, and for a file that is protected.
     let (path, rights) = match OpenOptions::new().write(true).open(path) {
         Ok(file) => {
-            if !file.metadata().map_err(failed)?.is_file() {
+            // A missing name during the checks never authorizes replacing an existing file.
+            let opened = Status::from_metadata(&file.metadata().map_err(failed)?);
+            if !is_same(checked, Some(opened)) {
+                return Err(refused(format!("{}: the output is not the file checked before writing", shown(path))));
+            }
+            if !opened.is_file() {
                 return Ok(Place::Stream(file, path.to_path_buf()));
             }
             // So that a link stays one, and what it leads to is replaced.
