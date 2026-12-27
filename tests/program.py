@@ -70,6 +70,12 @@ for options in (["-d", "-i", keys], ["--decrypt", "--identity", keys], ["-decryp
 check("`-` is the standard input", vintage("-d", "-i", keys, "-", given=sealed)[:2], (0, content))
 check("keys from the standard input", vintage("-d", "-i", "-", file, given=keys.read_bytes())[:2], (0, content))
 check("a file that begins with `-`", vintage("-r", recipient, "--", "-none")[2].strip().endswith("-none: No such file or directory (os error 2)"))
+version = b"age-encryption.org/v1\n"
+for prefix, reason in [(b"", "was cut"), (b"age-", "was cut"), (version, "was cut"), (b"hello", "not a file"),
+                       (version + b"wrong\n", "first lines break")]:
+    for options in (["-i", plain], ["-o", "nowhere/out"]):
+        status, output, error = vintage("-d", *options, given=prefix)
+        check(f"reject {prefix!r} before {options[0]}", (status, output, reason in error), (1, b"", True))
 armored = vintage("-a", "-r", recipient, plain)[1]
 check("white space before the text form", vintage("-d", "-i", keys, given=b"\x0b\x0c \t\r\n" + armored)[:2], (0, content))
 leaves_nothing("reading")

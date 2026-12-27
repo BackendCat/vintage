@@ -176,11 +176,17 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
     let stanzas = loop {
         let part = source.read(&stop)?;
         held.extend_from_slice(&part);
-        match header::read(&held) {
+        // Even opening an output pipe can block. Fail here if there is no usable header.
+        let why = match header::read(&held) {
+            Ok((_, rest)) if held.len().saturating_sub(rest.len()) > LONGEST_HEADER => Refused::LongHeader,
             Ok((header, _)) => break header.stanzas,
-            Err(header::Fault::Cut) if !part.is_empty() && held.len() <= LONGEST_HEADER => {}
-            Err(_) => break Vec::new(),
-        }
+            Err(header::Fault::Cut) if held.len() > LONGEST_HEADER => Refused::LongHeader,
+            Err(header::Fault::Cut) if !part.is_empty() => continue,
+            Err(header::Fault::Cut) if header::VERSION.starts_with(&held) || held.starts_with(&header::VERSION) => Refused::Cut,
+            Err(_) if held.starts_with(&header::VERSION) => Refused::Header,
+            Err(_) => Refused::NotEncrypted,
+        };
+        return Err(refused(in_words(why, false)));
     };
     let has_passphrase = matches!(stanzas.as_slice(), [only] if is_kind(only, b"scrypt"));
     let identities = if has_passphrase {
