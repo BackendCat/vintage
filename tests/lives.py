@@ -89,7 +89,8 @@ class Life:
                 error = process.stderr.read()
             status = process.wait()
             stats[f"{kind}: status {status}"] += 1
-            assert at in ends or limit or status == 0 or b"is not replaced" in error or b"is there already" in error, (status, error)
+            overtaken = b"is not the file checked before writing" in error and sum(other[2] == target for other in begun) > 1
+            assert at in ends or limit or status == 0 or overtaken or b"is not replaced" in error or b"is there already" in error, (status, error)
             if kind == "keygen" and status == 0:
                 assert self.there[target] is None and target not in keys_made, "keygen replaced a file"
                 keys_made.add(target)
