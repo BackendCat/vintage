@@ -100,6 +100,15 @@ jobs:
           cd .cache/upstream/rattle
           bazel build --jobs=4 --local_resources=memory=12288 --output_groups=code //library/{core,os,access,heap,global,alloc,std}
 
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            .cache/tools/archives
+            .cache/tools/acvp
+            .cache/tools/hpke
+            .cache/tools/wycheproof
+          key: public-${{ hashFiles('tests/fetch.sh') }}
+
       - name: age, rage and the published vectors, and strace
         run: |
           tests/fetch.sh
