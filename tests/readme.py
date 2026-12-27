@@ -6,7 +6,10 @@ import re
 import sys
 
 root = pathlib.Path(__file__).parent.parent
-blocks = re.findall(r"<!-- example: (\S+) (\d+)-(\d+) -->\n```\w*\n(.*?)```\n", (root / "README.md").read_text(), re.DOTALL)
+readme = (root / "README.md").read_text()
+blocks = re.findall(r"<!-- example: (\S+) (\d+)-(\d+) -->\n```\w*\n(.*?)```\n", readme, re.DOTALL)
+if len(blocks) != readme.count("<!-- example:"):
+    sys.exit("An example marker has no matching code block")
 if len(blocks) != 1:
     sys.exit(f"README.md has {len(blocks)} blocks from files, and 1 is expected")
 for name, first, last, shown in blocks:
@@ -16,7 +19,6 @@ for name, first, last, shown in blocks:
 
 program = root / "programs/vintage_cli/src/arguments.rs"
 usage = re.search(r'USAGE: &str = "(.*?)";', program.read_text(), re.DOTALL)[1]
-readme = (root / "README.md").read_text()
 
 def options(text):
     calls = re.findall(r"(?:^|\$ |\| |`)[ \t]*(?:\./)?vintage(?:\.sh)?[ \t]+([^`|&\n]*)", text, re.MULTILINE)
@@ -28,6 +30,8 @@ if options(sample) != {"--decrypt", "-R", "-p"}:
     sys.exit("failed to read the options in example commands")
 named = options(readme)
 unknown = sorted(option for option in named if not re.search(rf"(?<![\w-]){re.escape(option)}(?![\w-])", usage))
-if unknown or len(named) < 8:
-    sys.exit(f"README.md names options that the program doesn't have: {unknown}, of {sorted(named)}")
+if unknown:
+    sys.exit(f"Unknown options in README.md: {unknown}")
+if len(named) < 8:
+    sys.exit(f"Expected at least 8 distinct options in README.md, found {sorted(named)}")
 print("The README example matches its source and the commands use known options")
