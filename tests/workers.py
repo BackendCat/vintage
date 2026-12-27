@@ -65,6 +65,9 @@ for one in 1, 5, 17:
     check(f"piece {one} is missing", opened(sealed[:first] + sealed[second:]), (3, content[:one * PIECE]))
     check(f"cut behind piece {one}", opened(sealed[:second]), (3, content[:one * PIECE]))
 check("two files in a row", opened(sealed + sealed), (3, content[:(COUNT - 1) * PIECE]))
+short = vintage(*encrypting, given=b"short")[1]
+status, output, error = vintage(*decrypting, given=short + b"x")
+check("a byte after a short last piece", (status, output, "added behind the end" in error), (1, b"", True))
 third = start + 3 * SEALED
 three = vintage(*encrypting, given=content[:3 * PIECE])[1]
 for text, data in {"was damaged": sealed[:third] + bytes(SEALED) + sealed[third + SEALED:], "the file was cut": sealed[:third], "behind the end": three + b"x"}.items():

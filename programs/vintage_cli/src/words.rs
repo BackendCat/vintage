@@ -23,7 +23,7 @@ pub fn in_words(refused: Refused, has_passphrase: bool) -> String {
             1_u64 << work.min(63) >> 10
         ),
         Refused::ChangedHeader => "the key fits, but the first lines were changed after the file was written".to_string(),
-        Refused::Changed => "the content was damaged, or the end is missing: these two look the same".to_string(),
+        Refused::Changed => "the content was damaged, the end is missing, or something was added behind the end".to_string(),
         Refused::Cut => "the end is missing: the file was cut".to_string(),
         Refused::Longer => "something was added behind the end, or a piece is missing".to_string(),
     }
