@@ -68,6 +68,12 @@ jobs:
         with:
           python-version: "3.14"
 
+      - name: Check script directories, cached files and the patch runner
+        run: |
+          bash tests/cdpath.sh
+          bash tests/cache.sh
+          bash tests/refused/check.sh
+
       - name: README shows the code and the calls as they are
         run: python tests/readme.py
 

@@ -9,9 +9,11 @@ cd "$(dirname "$0")/../.."
 
 build=${RATTLE_BUILD:-bazel build --noshow_progress}
 patches=tests/refused/code
-work=tests/refused/work
-log=$(mktemp)
-trap 'rm -rf "$log" "${work:?}"' EXIT
+mkdir -p tests/refused/work
+run=$(mktemp -d tests/refused/work/run.XXXXXXXX)
+trap 'rm -rf "${run:?}"' EXIT
+work=$run/package
+log=$run/build.log
 
 copy() {
   rm -rf "${work:?}"
@@ -42,7 +44,7 @@ for package in "$@"; do
   for patch in "$patches/$package"/*.patch; do
     count=$((count + 1))
     copy "$package"
-    patch --quiet -d "$work" -p1 < "$patch"
+    patch --quiet --batch --forward --fuzz=0 -d "$work" -p1 < "$patch"
     if builds "$package"; then
       echo "accepted: $patch" >&2
       failed=1
