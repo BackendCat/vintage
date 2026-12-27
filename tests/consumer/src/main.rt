@@ -1,6 +1,22 @@
 #![targets("x86_64-linux")]
 
+use vintage::{Opener, Identity, Refused};
+
+// A failed transfer must never enter the import queue.
+fn ready(file: &[u8], ids: &[Identity]) -> Result<bool, Refused> {
+    let (opener, prefix) = Opener::new(ids, 20).push(file)?;
+    let end = opener.finish()?;
+    Ok(!prefix.bytes.is_empty() || !end.is_empty())
+}
+
 #[unconfined]
-fn main() {
+fn main() -> u8 {
     assert!(vintage_keys::read(b"test", b"").is_none());
+    let policy = vintage::Recipients::Passphrase { passphrase: b"demo".to_vec(), work: 12 };
+    let Ok(file) = vintage::encrypt(b"schedule", &policy) else { return 2; };
+    let ids = [Identity::Passphrase(b"demo".to_vec())];
+    if !matches!(ready(&file, &ids), Ok(true)) { return 3; }
+    if ready(b"age-encryption.org/v1\n", &[]).is_ok() { return 1; }
+    println!("transfer refused");
+    0
 }

@@ -4,6 +4,7 @@ rattle_binary(
     name = "caller",
     deps = [
         "@rattle//library/std",
+        "@vintage//:vintage",
         "@vintage//keys",
     ],
 )
