@@ -10,6 +10,10 @@ unreadable = 'stty() { if [ "$1" = -g ] && [ -p /dev/stdout ]; then return 1; fi
 status, output, error, _ = at_terminal("sh", "-c", unreadable, SCRIPT, "--version", hides=False)
 check("a terminal whose settings cannot be saved", (status, output, "cannot save" in error), (1, b"", True))
 
+unrestored = 'stty() { case "$1" in -g|-echo) command stty "$@" ;; *) return 1 ;; esac; }; . "$0"'
+status, output, error, _ = at_terminal("sh", "-c", unrestored, SCRIPT, "--version", hides=False)
+check("a restore warning keeps the program status", (status, bool(output), "cannot restore" in error), (0, True, True))
+
 expects("word.age")
 result = at_terminal(PROGRAM, "-p", "-o", "word.age", plain, typed=[b"word", b"word"])
 check("a passphrase: typed twice", (result[0], result[3].count(b": |")), (0, 2))

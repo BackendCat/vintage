@@ -21,11 +21,10 @@ if stty -g >/dev/null 2>&1 </dev/tty; then
     echo "vintage.sh: cannot save terminal settings" >&2
     exit 1
   fi
+  # Keep the program's status. Even if restoration fails, a file may already have been written.
   trap '
-    status=$?
     if ! stty "$settings" </dev/tty; then
       echo "vintage.sh: cannot restore terminal settings. Run stty sane at this terminal" >&2
-      [ "$status" != 0 ] || exit 1
     fi
   ' EXIT
   trap 'exit 130' HUP INT QUIT TERM
