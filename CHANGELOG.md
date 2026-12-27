@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 - Unreleased
+## 0.5.0 - 2026-12-27
 
 - The crate at `@vintage//keys` can now be used alongside the keys crate from ratchet.
   Change direct source imports from `keys::` to `vintage_keys::`.
