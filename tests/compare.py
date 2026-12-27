@@ -22,20 +22,23 @@ def in_parts(arguments, content):
     """The output of the program when its input comes through a pipe in parts of any length."""
     process = subprocess.Popen([str(argument) for argument in arguments], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                env=ENVIRONMENT, cwd=WORK, bufsize=0)
-    if os.fork() == 0:
+    writer = os.fork()
+    if writer == 0:
         process.stdout.close()
         at = 0
         while at < len(content):
             count = chance.choice([1, 7, 100, 4096, 65535, 65536, 65552, 70000])
-            process.stdin.write(content[at:at + count])
-            at += count
+            at += process.stdin.write(content[at:at + count])
         os._exit(0)
     process.stdin.close()
     output = process.stdout.read()
-    os.wait()
-    return process.wait(), output
+    status = process.wait()
+    _, sent = os.waitpid(writer, 0)
+    check("all input was sent", os.waitstatus_to_exitcode(sent), 0)
+    return status, output
 
 
+check("exit status with split input", in_parts(["/bin/sh", "-c", "printf test; exit 7"], b""), (7, b"test"))
 for kind, options in KINDS.items():
     keys, recipient = new_key(f"{kind}.txt", *options)
     other_keys, other_recipient = new_key(f"other-{kind}.txt", *options)
