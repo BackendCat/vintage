@@ -6,7 +6,7 @@
 
 use crate::failure::{Failure, NOT_SYNCED, NOT_WHOLE, at, refused, shown};
 use crate::input::{Status, Stop, is_same};
-use crate::renaming::{is_unsupported, link_new, new_unnamed, rename_new};
+use crate::renaming::{MOST_PATH_BYTES, is_unsupported, link_new, new_unnamed, rename_new};
 use crate::rights::Rights;
 use randomness::random_key;
 use std::fs::{self, File, OpenOptions};
@@ -209,7 +209,12 @@ fn hide(path: PathBuf, rights: Option<Rights>, mode: u32, naming: Naming, stop: 
     };
     let secret = random_key().map_err(|_| refused("the system gives no random bytes"))?;
     let digits: String = secret[..16].iter().map(|byte| format!("{byte:02x}")).collect();
-    let hidden = folder.join(format!(".vintage-{digits}"));
+    let name = format!(".vintage-{digits}");
+    let mut hidden = folder.join(&name);
+    // A long spelling of a short folder can leave too little room for the hidden name.
+    if hidden.as_os_str().len() >= MOST_PATH_BYTES {
+        hidden = fs::canonicalize(&folder).map_err(|error| at(&folder, &error))?.join(name);
+    }
 
     stop.listen()?;
     let mode = if rights.is_some() { FOR_OWNER } else { mode };

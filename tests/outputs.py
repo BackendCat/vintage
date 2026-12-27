@@ -52,6 +52,11 @@ while deep != WORK:
 
 folder = WORK / "folder"
 folder.mkdir()
+# This time only the resolved folder name leaves space for a temporary name.
+long_name = "folder/../" * 406 + "out"
+status, _, _ = vintage("-d", "-i", keys, "-o", long_name, file)
+check("a long spelling of a short name", (status, out.read_bytes() == content), (0, True))
+out.write_bytes(b"old")
 status, _, error = vintage("-d", "-i", keys, "-o", folder, file)
 check("the output is a folder", (status, "directory" in error), (1, True))
 status, _, error = vintage("-d", "-i", keys, "-o", "nowhere/out", file)

@@ -15,7 +15,7 @@ const HERE: u32 = 0xffff_ff9c;
 const NO_REPLACE: u32 = 1;
 const OPEN_FILES: &str = "/proc/self/fd";
 /// With its zero at the end.
-const MOST_PATH_BYTES: usize = 4096;
+pub(crate) const MOST_PATH_BYTES: usize = 4096;
 
 const INVALID: i32 = 22;
 const NOT_IMPLEMENTED: i32 = 38;
