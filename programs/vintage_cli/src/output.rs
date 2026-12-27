@@ -178,7 +178,12 @@ fn place(path: &Path, mode: u32, stop: &mut Stop) -> Result<Place, Failure> {
                 return Ok(Place::Stream(file, path.to_path_buf()));
             }
             // So that a link stays one, and what it leads to is replaced.
-            let real = fs::canonicalize(path).map_err(failed)?;
+            // Keep a short relative path short. The temporary name must fit in the same folder.
+            let real = if fs::symlink_metadata(path).map_err(failed)?.file_type().is_symlink() {
+                fs::canonicalize(path).map_err(failed)?
+            } else {
+                path.to_path_buf()
+            };
             (real, Some(Rights::of(&file).map_err(failed)?))
         }
         Err(error) if error.kind() == ErrorKind::NotFound && fs::symlink_metadata(path).is_err() => (path.to_path_buf(), None),

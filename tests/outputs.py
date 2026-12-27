@@ -36,6 +36,20 @@ out.write_bytes(b"old")
 check("through a link", vintage("-d", "-i", keys, "-o", "link", file)[:2], (0, b""))
 check("through a link: it stays one", ((WORK / "link").is_symlink(), out.read_bytes()), (True, content))
 out.write_bytes(b"old")
+# The absolute name fits on Linux, but the temporary name in the same directory would not.
+deep = WORK
+while len(os.fsencode(deep)) < 4054:
+    left = 4054 - len(os.fsencode(deep))
+    deep /= "g" * (239 if left == 242 else min(240, left - 1))
+    deep.mkdir()
+(deep / "x").write_bytes(b"old")
+status, _, _ = vintage("-d", "-i", keys, "-o", (deep / "x").relative_to(WORK), file)
+check("a short relative name in a deep folder", (status, (deep / "x").read_bytes() == content), (0, True))
+(deep / "x").unlink()
+while deep != WORK:
+    deep.rmdir()
+    deep = deep.parent
+
 folder = WORK / "folder"
 folder.mkdir()
 status, _, error = vintage("-d", "-i", keys, "-o", folder, file)
