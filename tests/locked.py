@@ -40,6 +40,10 @@ cut = written("cut", (WORK/"long.age").read_bytes()[:-1])
 result = at_terminal(PROGRAM, "-e", "-i", cut, "-o", out, cipher, typed=[line])
 check("no partial list", (result[0], result[1], out.read_bytes()), (1, b"", b"keep"))
 locked = (WORK / "pair.age").read_bytes()
+after_header = locked.index(b"\n", locked.index(b"\n--- ") + 1) + 1
+for count in (0, 15, 16, 31):
+    status, output, error = vintage("keygen", "-y", "-", given=locked[:after_header + count])
+    check(f"cut before the prompt with {count} bytes after the header", (status, output, "was cut" in error), (1, b"", True))
 check("pipe without terminal", vintage("-d", "-i", "-", cipher, given=locked)[:2], (1, b""))
 result = at_terminal(PROGRAM, "-d", "-i", "-", cipher, typed=[line], early_input=locked)
 check("pipe before prompt", (result[0], result[1], line in result[3]), (0, data, False))

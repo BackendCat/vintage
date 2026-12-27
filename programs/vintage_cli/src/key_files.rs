@@ -114,9 +114,13 @@ pub fn identities(path: Option<&Path>, decryption_limit: Option<u8>) -> Result<V
         return lines(&text, path, identity);
     };
     let name = path.map_or("the standard input".to_string(), shown);
-    let (header, _) = header::read(&bytes).map_err(|_| refused(format!("{name}: broken header on a file of keys")))?;
+    let (header, rest) = header::read(&bytes).map_err(|_| refused(format!("{name}: broken header on a file of keys")))?;
     if !matches!(header.stanzas.as_slice(), [only] if crate::is_kind(only, b"scrypt")) {
         return Err(refused(format!("{name}: a file of keys must be locked with a passphrase")));
+    }
+    // The whole file is here. Even an empty list needs a nonce and a final tag.
+    if rest.len() < 16 + 16 {
+        return Err(refused(format!("{name}: {}", crate::in_words(vintage::Refused::Cut, false))));
     }
     // Do not use any key until the whole list, including its end, has been checked.
     if path.is_some() && readable {
