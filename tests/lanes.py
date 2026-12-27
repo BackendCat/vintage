@@ -51,6 +51,11 @@ def seal(key, nonce, text):
     return sealed + poly1305(block(key, 0, nonce)[:32], padded)
 
 
+# A lost digit must not silently shorten a test vector. Only "-" means no bytes.
+for malformed in ("f", "", "+f"):
+    result = subprocess.run([DRIVER], input=f"poly1305 {'00' * 32} {malformed}\n", capture_output=True, text=True, timeout=10)
+    check(f"malformed hex {malformed!r}", (result.returncode != 0, result.stdout), (True, ""))
+
 driver = subprocess.Popen([DRIVER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
 
