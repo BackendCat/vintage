@@ -20,7 +20,11 @@ def call(*words):
     process.stdin.write(" ".join(map(written, words)) + "\n")
     process.stdin.flush()
     kind, *results = process.stdout.readline().split()
-    return ["" if result == "-" else result for result in results] if kind == "ok" else None
+    if kind == "none" and not results:
+        return None
+    if kind != "ok":
+        raise ValueError("unexpected answer from the test driver")
+    return ["" if result == "-" else result for result in results]
 
 
 def tests(path):
@@ -102,4 +106,6 @@ for test in json.loads((TOOLS / "hpke/hpke-pq.json").read_text()):
     check("HPKE: sent", call("hybrid_send", test["pkRm"], drawn[:64], drawn[64:]), [test["enc"], test["shared_secret"]])
     check("HPKE: received", call("hybrid_receive", test["skRm"], test["enc"]), [test["shared_secret"]])
     check("HPKE: key and nonce", call("hpke", test["shared_secret"], test["info"]), [test["key"], test["base_nonce"]])
+process.stdin.close()
+check("the driver ends", process.wait(), 0)
 report("blocks")
