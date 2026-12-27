@@ -2,12 +2,11 @@
 ways: without a name until it is whole, and as on a file system that has no such files, under a hidden name."""
 
 import itertools
-import os
 import shutil
 import stat
 import sys
 
-from kit import PROGRAM, WORK, check, report, run, vintage, written
+from kit import PROGRAM, WORK, check, has_unnamed, report, run, vintage, written
 from samples import content, expects, file, keys, leaves_nothing, plain, recipient
 
 STRACE = shutil.which("strace")
@@ -57,15 +56,6 @@ def refusal_of_unnamed(arguments):
     return [f"--inject=openat:error=EOPNOTSUPP:when={at + 1}"]
 
 
-def has_unnamed():
-    try:
-        os.close(os.open(folder, os.O_WRONLY | os.O_TMPFILE, 0o600))
-    except OSError as error:
-        print(f"files without a name are not tested here: {error}")
-        return False
-    return True
-
-
 # A transient error on either name must not allow replacement of the input.
 source = folder / "source"
 alias = folder / "alias"
@@ -94,7 +84,7 @@ status, _, _ = traced(create, "--trace=statx,openat,renameat2", "--inject=openat
 check("an existing file appears to vanish", (status, output.read_bytes() == OLD, stat.S_IMODE(output.stat().st_mode)), (1, True, 0o600))
 
 
-for (work, (arguments, has_old, is_whole, is_private)), is_unnamed in itertools.product(works.items(), (True, False) if has_unnamed() else (False,)):
+for (work, (arguments, has_old, is_whole, is_private)), is_unnamed in itertools.product(works.items(), (True, False) if has_unnamed(folder) else (False,)):
     name = f"{work}, {'without a name' if is_unnamed else 'under a hidden name'}"
 
     def begin():

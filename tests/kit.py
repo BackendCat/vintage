@@ -139,6 +139,15 @@ def at_terminal(*arguments, typed=(), given=b"", hides=True, before_typing=lambd
     return process.returncode, output, error.decode(errors="replace"), shown
 
 
+def has_unnamed(folder):
+    try:
+        os.close(os.open(folder, os.O_WRONLY | os.O_TMPFILE, 0o600))
+    except OSError as error:
+        print(f"files without a name are not tested here: {error}")
+        return False
+    return True
+
+
 def written(name, content):
     path = WORK / name
     path.write_bytes(content)

@@ -9,7 +9,6 @@ interrupted at any moment, meets a limit for the size of files, or is an older r
 Usage: VINTAGE=PROGRAM lives.py [SEED [LIVES [OLDER]]]. An older release may leave parts behind."""
 
 import collections
-import os
 import random
 import resource
 import signal
@@ -17,20 +16,12 @@ import subprocess
 import sys
 import time
 
-from kit import ENVIRONMENT, PROGRAM, WORK
+from kit import ENVIRONMENT, PROGRAM, WORK, has_unnamed
 
 FIRST, LIVES = (int(word) for word in (sys.argv[1:3] + ["1", "50"][len(sys.argv[1:3]):]))
 OLDER = sys.argv[3:]
 NAMES = ["a", "b", "c", "d"]
 stats = collections.Counter()
-
-
-def has_unnamed():
-    try:
-        os.close(os.open(WORK, os.O_WRONLY | os.O_TMPFILE, 0o600))
-        return True
-    except OSError:
-        return False
 
 
 class Life:
@@ -129,7 +120,7 @@ class Life:
         self.may_leave = 0
 
 
-HAS_UNNAMED = has_unnamed()
+HAS_UNNAMED = has_unnamed(WORK)
 for seed in range(FIRST, FIRST + LIVES):
     life = Life(seed)
     for number in range(20):
