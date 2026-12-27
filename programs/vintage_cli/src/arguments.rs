@@ -135,7 +135,10 @@ pub fn request(mut arguments: impl Iterator<Item = OsString>) -> Result<Request,
         return Err("there is more than one input. Options stand before the input".to_string());
     }
 
-    let call = Call { input: input.map(PathBuf::from).filter(is_named), output: options.output.take().filter(is_named) };
+    // A lone dash still counts as an input for keygen.
+    let input = input.map(PathBuf::from);
+    let input = if makes_keys && !options.prints_public { input } else { input.filter(is_named) };
+    let call = Call { input, output: options.output.take().filter(is_named) };
     if makes_keys { options.keys(call) } else { options.files(call) }
 }
 
