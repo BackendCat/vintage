@@ -76,6 +76,10 @@ for prefix, reason in [(b"", "was cut"), (b"age-", "was cut"), (version, "was cu
     for options in (["-i", plain], ["-o", "nowhere/out"]):
         status, output, error = vintage("-d", *options, given=prefix)
         check(f"reject {prefix!r} before {options[0]}", (status, output, reason in error), (1, b"", True))
+after_header = sealed.index(b"\n", sealed.index(b"\n--- ") + 1) + 1
+for count in (0, 1, 15):
+    status, output, error = vintage("-d", "-i", keys, "-o", "nowhere/out", given=sealed[:after_header + count])
+    check(f"only {count} bytes of the nonce", (status, output, "was cut" in error), (1, b"", True))
 armored = vintage("-a", "-r", recipient, plain)[1]
 check("white space before the text form", vintage("-d", "-i", keys, given=b"\x0b\x0c \t\r\n" + armored)[:2], (0, content))
 leaves_nothing("reading")

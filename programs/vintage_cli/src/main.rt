@@ -173,13 +173,13 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
 
     // The first lines say whether to ask for a passphrase.
     let mut held = Vec::new();
-    let stanzas = loop {
+    let (stanzas, mut missing) = loop {
         let part = source.read(&stop)?;
         held.extend_from_slice(&part);
         // Even opening an output pipe can block. Fail here if there is no usable header.
         let why = match header::read(&held) {
             Ok((_, rest)) if held.len().saturating_sub(rest.len()) > LONGEST_HEADER => Refused::LongHeader,
-            Ok((header, _)) => break header.stanzas,
+            Ok((header, rest)) => break (header.stanzas, 16_usize.saturating_sub(rest.len())),
             Err(header::Fault::Cut) if held.len() > LONGEST_HEADER => Refused::LongHeader,
             Err(header::Fault::Cut) if !part.is_empty() => continue,
             Err(header::Fault::Cut) if header::VERSION.starts_with(&held) || held.starts_with(&header::VERSION) => Refused::Cut,
@@ -188,6 +188,15 @@ fn decrypt(call: &Call, from: &From) -> Result<(), Failure> {
         };
         return Err(refused(in_words(why, false)));
     };
+    // The opener needs the 16 bytes after the header before it can check the keys.
+    while missing != 0 {
+        let part = source.read(&stop)?;
+        if part.is_empty() {
+            return Err(refused(in_words(Refused::Cut, false)));
+        }
+        missing = missing.saturating_sub(part.len());
+        held.extend_from_slice(&part);
+    }
     let has_passphrase = matches!(stanzas.as_slice(), [only] if is_kind(only, b"scrypt"));
     let identities = if has_passphrase {
         if !from.identity_files.is_empty() {
